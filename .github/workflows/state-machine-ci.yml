@@ -3,6 +3,7 @@ name: State Machine CI
 on:
   pull_request:
     paths:
+      - 'navigation/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
@@ -16,6 +17,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'navigation/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
