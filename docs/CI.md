@@ -15,11 +15,15 @@ branch. A feature-branch push alone does not trigger a run.
 | Universal Log CI | Shared logger output, serialization, and Motion/CV logging interoperability |
 | Docking CI | Alignment, phases, replay, hazard cancellation, and Safety policy/command checks |
 
-Navigation and Simulation currently contain documentation and placeholders, with
-no runnable module tests. Hardware and Electronics also have no Python test
-suites. Add CI jobs for those modules when they have a meaningful runnable check.
-These workflows do not install PX4, ROS, Gazebo, or external submodules, and do
-not change mission behavior or deploy anything.
+Navigation has runnable tests in `tests/test_navigation.py`, but no current
+workflow invokes that file. Motion CI covers waypoint execution separately.
+Simulation, Hardware, and Electronics have no corresponding Python test suites.
+These workflows do not install PX4, ROS, Gazebo, or external submodules.
+
+Known trigger gaps: Motion CI omits `navigation/**` and `cv/**`; Safety CI omits
+`state_machine/**`, `docking/**`, and `cv/**`, despite cross-module dependencies.
+Correcting these filters and adding Navigation coverage is follow-up CI work.
+A green scoped run does not mean every repository test executed.
 
 ## Dependencies and local reproduction
 
@@ -34,7 +38,9 @@ OpenCV and NumPy even though the docking controller tests themselves are
 standard-library-only. Keep that integration test enabled; a missing `cv2` error
 requires installing `cv/requirements.txt`, not skipping the test.
 
-Run commands from the repository root in an isolated environment:
+Run commands from the repository root in an isolated Linux/WSL environment.
+If you already use `~/venvs/contextualai-cv`, activate it with
+`source ~/venvs/contextualai-cv/bin/activate` instead of creating `.venv`:
 
 ```bash
 python -m venv .venv
@@ -44,6 +50,9 @@ python -m pip install -r requirements-ci.txt -r cv/requirements.txt
 # CV
 python -B -m unittest discover -s tests -p 'test_computer_vision.py' -v
 python -B -m unittest discover -s tests -p 'test_cv*.py' -v
+
+# Navigation (local check; not yet invoked by CI)
+python -B -m pytest tests/test_navigation.py -v
 
 # Motion
 python -B -m pytest motion_engine/tests -v
@@ -72,9 +81,9 @@ contains separate Python-version jobs and named test steps. Pull requests also
 show the runs under **Checks**. A failure reports the test and traceback;
 subsequent test steps still run unless the workflow was cancelled.
 
-Path filters include each module's imported local dependencies, its test files,
-and workflow/configuration changes. If an import dependency moves, update the
-filters too. These are scoped checks: unrelated changes can skip a workflow.
+Path filters should cover imported local dependencies, test files, and
+workflow/configuration changes; the known gaps above still need correction.
+When an import dependency moves, update the filters too. These are scoped checks: unrelated changes can skip a workflow.
 Do not mark a path-filtered workflow as a universally required branch-protection
 check without accounting for skipped runs. No branch protection is configured
 by this change.

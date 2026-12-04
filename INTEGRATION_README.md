@@ -2,13 +2,57 @@
 
 ## Purpose and scope
 
-This document gives every module team the tasks and contracts needed to build one working synthetic loop. It resolves the transition questions in [state_machine/README.md](state_machine/README.md) and defines the target behavior for this integration milestone. Existing implementation and module READMEs still need to be brought into agreement with it.
+This document defines shared ownership, conventions, and acceptance behavior for
+the synthetic loop. The coordinator is implemented in
+[state_machine/run_loop.py](state_machine/run_loop.py). Requirements below remain
+target behavior where the implementation gaps listed here apply; they are not
+a claim that every acceptance scenario has passed.
 
 **This milestone is purely synthetic. There is no physical drone.** Inputs come from deterministic fixtures, and vehicle movement comes from the kinematic Motion stub. No live sensors, hardware, PX4, ROS, Gazebo, or network transport are required. Synthetic images are allowed; bird observations, metric tracking geometry, and docking alignment remain explicitly synthetic inputs.
 
 The broader semester goals in [START_HERE.md](START_HERE.md) remain background context. A waypoint mission or SITL integration must not block this smaller running-loop milestone. Future hardware integration will require its own interface and safety validation.
 
-This is an implementation plan and shared contract, not a description of completed functionality. This change adds documentation only.
+### Current implementation and gaps
+
+- The 10 Hz coordinator consumes scheduled CV bird fixtures and calls Safety,
+  Docking, and kinematic Motion. It returns transitions, commands, final vehicle
+  feedback, per-tick `MissionStatus`, and `SafetyEvent` records.
+- Safety includes command checks, launch/return deadlines, operator-abort
+  inhibition, and event logging. Shared files go to ignored `universal_log/logs/`;
+  the CLI's `--no-log` disables shared file logging.
+- Navigation target utilities exist, but `TRACKING` in the coordinator currently
+  dispatches no target. A state transition into `TRACKING` does not demonstrate
+  physical pursuit.
+- CV's standalone pixel pipeline publishes `PerceptionUpdate`; the coordinator
+  still uses prescribed bird observations and independent synthetic alignment.
+- Coordinator CV logs are collected locally but not returned or persisted.
+  The complete versioned tick-log envelope described below is a target, not the
+  current shared logger's output. Stable mission reason codes also remain work.
+- PX4, ROS 2 transport, and Gazebo are not connected.
+
+### Subsystem diagram
+
+```mermaid
+flowchart TD
+    Fixtures[Scripted world and bird fixtures] --> CV[CV bird adapter]
+    Fixtures --> Coordinator[State-machine coordinator: clock and snapshots]
+    CV --> Coordinator
+    Coordinator --> Safety[Safety assessment and command checks]
+    Coordinator --> Docking[Docking phases and targets]
+    Coordinator --> Mission[Pure mission transition function]
+    Safety --> Coordinator
+    Docking --> Coordinator
+    Mission --> Coordinator
+    Coordinator --> Motion[Kinematic Motion: approved commands]
+    Motion -->|Vehicle feedback| Coordinator
+    Coordinator --> Logs[Returned records and shared event logs]
+    Navigation[Navigation target utilities] -. Pending coordinator wiring .-> Coordinator
+    Pixels[CV pixel pipeline and PerceptionUpdate] -. Pending consumer adapter .-> Coordinator
+```
+
+Solid arrows show current integration; dashed arrows show pending connections.
+The [CV diagram](cv/README.md) details the perception stages. Simulator truth
+and prescribed observations must remain distinguishable from measured outputs.
 
 ## 1. Who owns the running loop?
 
@@ -20,11 +64,15 @@ This is an implementation plan and shared contract, not a description of complet
 | Mission transition function, in `state_machine/state_machine.py` | Next mission state and reason from the current state and validated snapshot | Class construction, scheduling, sleeps, logging, movement, or mutation of inputs |
 | Module controllers | Their observations, decisions, progress, or proposed targets | Independent mission loops or changing another module's state |
 
-The coordinator receives results from each class and publishes one complete result per tick. For this milestone, “publish” means expose an immutable local snapshot and append a JSON Lines record. No message broker is needed.
+The coordinator receives results from each class and publishes one complete result per tick. The target publication contract is an immutable local snapshot and JSON Lines
+tick record; current returned records and shared event logs are described above.
+No message broker is needed.
 
 Only the coordinator persists mission state and shared mission context. Docking owns its internal phase; Motion owns its synthetic vehicle pose. Modules return values to the coordinator rather than calling one another's controllers directly.
 
-Suggested future files are `state_machine/run_loop.py`, `state_machine/contracts.py`, and `state_machine/logging_format.py`. These are implementation targets, not existing runnable commands. Do not introduce a second `mission/` package with competing responsibilities.
+The coordinator is `state_machine/run_loop.py`, and `MissionStatus` is in
+`state_machine/contracts.py`. Logging uses `universal_log/` and module adapters.
+Do not introduce a second `mission/` package with competing responsibilities.
 
 ## 2. Universal state ownership
 
@@ -244,12 +292,16 @@ Landing confirmation requires fresh vehicle feedback, grounded status, a settled
 
 Cart motion is a hazard fixture. Keep the pad fixed for this milestone; block pad descent when cart motion is active. Moving-platform landing is excluded.
 
-## 9. Tasks for each module team
+## 9. Module responsibilities and acceptance checklist
+
+These responsibilities include implemented behavior. Use the current-status
+section above and module guides to distinguish remaining work; this is not a
+list of entirely unimplemented features.
 
 ### State machine and integration
 
 - Keep the eight enum values and implement Section 7 with stable reason codes.
-- Replace the current lost-bird `TRACKING -> IDLE` behavior with the specified hold/return sequence.
+- Preserve the implemented lost-bird hold/return sequence; do not return directly from airborne tracking to grounded `IDLE`.
 - Keep transition selection pure; pass timers, permissions, and progress as inputs.
 - Implement the coordinator, launch lifecycle, return latch, reset lifecycle, shared validation/types, and logging.
 - Handle invalid observations without an unhandled exception or accidental launch.
@@ -258,8 +310,8 @@ Cart motion is a hazard fixture. Keep the pad fixed for this milestone; block pa
 
 ### CV
 
-See the [CV roadmap](cv/README.md#phase-0-perception-roadmap) for planned image-based
-perception, detection contracts, and benchmarks. The tasks below cover the current
+See the [CV roadmap](cv/README.md#phase-0-perception-roadmap) for implemented image-based
+perception, detection contracts, benchmarks, and remaining consumer integration. The tasks below cover the current
 synthetic mission-loop adapter.
 
 The optional [PerceptionUpdate contract](cv/README.md#coordinator-facing-perceptionupdate)
@@ -275,7 +327,7 @@ are documented in the CV README; coordinator wiring is not yet implemented.
 
 ### Safety layer
 
-- Replace unconditional approval with the policy and priorities in Section 6.
+- Maintain the policy and priorities in Section 6 and their validation tests.
 - Return action-specific permissions and stable reasons; own battery, freshness, timeout, and limit decisions.
 - Validate concrete commands and active targets; produce explicit hold/emergency replacements.
 - Inject simulation time instead of using wall time for decisions.
@@ -304,7 +356,7 @@ are documented in the CV README; coordinator wiring is not yet implemented.
 - Support replacing active targets before the next movement step; reject ordinary commands during emergency descent.
 - Use the shared simulation clock and limits; keep emergency descent idempotent.
 - Distinguish command acceptance, arrival tolerance, settled landing, and disarming.
-- Update logger references/tests from the missing `mission.logging_format` package to the agreed shared location.
+- Keep Motion logging through its shared-log adapter and preserve interoperability tests.
 - Deliver approach/descent, cancellation, ordinary disarm, and emergency-latch interaction tests without hardware dependencies.
 
 ### Simulation / synthetic fixtures
@@ -318,8 +370,8 @@ are documented in the CV README; coordinator wiring is not yet implemented.
 ### Runtime and repository documentation
 
 - Keep the only mission loop in the state-machine coordinator. Any future `src/` entry point should delegate to it.
-- Establish a reproducible dependency/test setup; the active environment used for the review lacked `pytest`.
-- Remove claims of working entry points until verified. `docking/run_docking.py` is currently empty, and the shared logger/coordinator are missing.
+- Maintain the [quickstart](README.md#getting-started) and [CI commands](docs/CI.md), including explicit coverage gaps.
+- Use `python -m state_machine.run_loop` as the integrated entry point; do not describe placeholder component launchers as runnable applications.
 - Have each module README link to this contract and describe only its owned states, inputs, outputs, and runnable checks.
 - Keep future transport/hardware notes separate from requirements for this synthetic milestone.
 
