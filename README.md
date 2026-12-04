@@ -18,31 +18,32 @@ semester scope.
 
 ## Project scope
 
-Phase 0 is a software and synthetic-simulation project. It does not require
-physical flight or hardware integration. Current code includes individual
-synthetic CV, motion, safety, docking, and mission-state components; it is not
-yet a fully integrated runtime. The proposed PX4/Gazebo environment also has
-not been validated as a repository setup.
+Phase 0 provides a runnable Python synthetic loop connecting prescribed CV
+observations, Safety, Docking, and kinematic Motion through the state-machine
+coordinator. Separately, CV implements image-based ArUco detection, pose estimation,
+tracking, and benchmarks. The coordinator does not yet consume that pixel pipeline
+or issue Navigation tracking targets. PX4, ROS 2, and Gazebo are not integrated.
 
-See [START_HERE.md](START_HERE.md) for scope and [INTEGRATION_README.md](INTEGRATION_README.md)
-for the target shared-loop contract.
+See [START_HERE.md](START_HERE.md) for scope and handoff criteria, and
+[INTEGRATION_README.md](INTEGRATION_README.md) for ownership, the architecture
+diagram, shared conventions, and implementation gaps.
 
 ## Repository structure
 
 ```text
 Phase0-MicroDrone/
 ├── assets/                 # Recruitment materials and project images
-├── cv/                     # Synthetic camera input and observations
+├── cv/                     # Fixtures, pixel perception, tracking, benchmarks
 ├── docking/                # Docking state and controller
 ├── docs/                   # Engineering packet and archived READMEs
 ├── motion_engine/          # Motion contract, stub, and synthetic data
-├── navigation/             # Navigation workstream documentation
+├── navigation/             # Tracking targets and waypoint geometry
 ├── safety_layer/           # Safety policy and command checks
 ├── simulation/             # Simulation workstream documentation
 ├── state_machine/          # Mission transitions and scripted demo
 ├── tests/                  # Component tests
 ├── universal_log/          # Structured log helper
-├── INTEGRATION_README.md   # Target integrated-loop contract
+├── INTEGRATION_README.md   # Shared-loop contract and implementation status
 └── START_HERE.md           # Authoritative Phase 0 scope
 ```
 
@@ -50,26 +51,28 @@ The architecture image is [Drone Centric Architecture](assets/architecture/Drone
 
 ## Getting started
 
-There is no repository-wide dependency manifest or integrated application
-entry point yet. Clone the repository and run the component demo:
+From a Linux/WSL terminal:
 
-```sh
-git clone https://github.com/UtopianComet/Phase0-MicroDrone.git
+```bash
+git clone https://github.com/contextualai-systems/Phase0-MicroDrone.git
 cd Phase0-MicroDrone
-python -m state_machine.run_loop
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-ci.txt -r cv/requirements.txt
+python -m state_machine.run_loop full_cycle --no-log
 ```
 
-The state-machine tests use `pytest` (install it if needed):
+If you already use the WSL CV environment, activate it with
+`source ~/venvs/contextualai-cv/bin/activate` instead of creating `.venv`.
+Run commands from the repository root.
 
-```sh
-python -m pip install pytest
-python -m pytest state_machine -v
-```
+The demo prints transitions and takes about ten seconds. Omit `--no-log` to write
+shared logs under the Git-ignored `universal_log/logs/` directory. The demo uses
+scripted world inputs and kinematic vehicle movement, not a flight simulator.
 
-Follow the relevant [module guides](START_HERE.md#module-guides) for available
-component-specific requirements and tests. Some workstreams do not yet have
-runnable code. The scripted state-machine demo does not connect CV, Motion,
-Safety, Docking, PX4, ROS 2, or Gazebo into a single runtime.
+For all test commands and current CI coverage, see [docs/CI.md](docs/CI.md).
+For visual perception and tracking playback, see the [CV guide](cv/README.md).
+For other demos and returned records, see the [coordinator guide](state_machine/README.md#running).
 
 ## Contributing
 

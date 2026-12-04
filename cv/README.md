@@ -44,8 +44,7 @@ geometry is represented explicitly as null.
 
 ## Coordinator interface
 
-This section describes the existing bird fixture adapter, available for coordinator
-integration. The pixel-based shared contract is documented under
+This section describes the existing bird fixture adapter, already consumed by the coordinator. The pixel-based shared contract is documented under
 [Coordinator-facing PerceptionUpdate](#coordinator-facing-perceptionupdate).
 
 ```python
@@ -594,8 +593,8 @@ transport or retry queue. ROS2 message/IDL bindings and uXRCE-DDS remain pending
 - **Coordinator (`state_machine/run_loop.py`):** create one shared publisher per
   camera/source; supply `State.value`, clock mapping, capture-time transforms,
   and logger. Schedule raw `read()` only when a sample is due; call `update(None,
-  now_ns=...)` between samples. Remove tick-time restamping for CV-sourced fields
-  in the loop that currently assigns `timestamp_ns=now_ns` to snapshot sections.
+  now_ns=...)` between samples. Preserve capture timestamps in this new pixel-perception path; the existing
+  bird adapter already preserves its source sample time.
   Keep snapshot tick time separate from measurement time. Queue and consume one
   update once; preserve source/frame identity and reset cached tracks on session
   change. Proposed placement is `snapshot['perception'] = update.to_dict()`;
@@ -624,7 +623,7 @@ pose, or tracking interfaces must be rebuilt.
 
 | Remaining Phase 0 work | Owner | Completion evidence |
 | --- | --- | --- |
-| Schedule CV reads and heartbeats, preserve capture timestamps, handle EOF/failures and resets | Coordinator with CV support | Integrated tests at differing camera/tick rates, including stale cached input |
+| Integrate pixel-pipeline reads and publisher heartbeats, capture timestamps, EOF/failures and resets (bird-fixture scheduling already exists) | Coordinator with CV support | Integrated tests at differing camera/tick rates, including stale cached input |
 | Supply capture-time ENU transforms and adapt the designated pad marker | Coordinator / pose supplier / Docking | Explicit frame/origin agreement; missing transforms produce unavailable alignment |
 | Consume detections and retained tracks according to freshness/validity policy | Safety / Docking / coordinator | Retained identity never silently becomes a fresh measurement or descent permission |
 | Expand temporal evaluation beyond the implemented baseline sequences | CV | Broader crossing speeds/depths and degradation sweeps, and consumer-agreed robustness limits |
@@ -646,8 +645,8 @@ tracking only measures or retains state.
 ## Phase 1 boundary
 
 Phase 0 establishes a reproducible perception architecture using synthetic inputs
-and recorded video. Phase 1 validates and operates that architecture with live
-sensors on the intended moving hardware:
+and recorded video. Phase 1 first connects that architecture to Gazebo/PX4 simulated sensors and
+vehicle feedback, then validates deployment on the intended moving hardware:
 
 - Live-camera drivers, exposure control, connection recovery, and measured
   intrinsics/distortion/mounting calibration.

@@ -2,30 +2,19 @@
 
 [Phase 0 scope: Start Here](../START_HERE.md)
 
-## Purpose
+## Purpose and ownership
 
-Maintain the application's view of vehicle state and manage a simple waypoint mission with return-to-pad behavior. Use PX4 estimated state initially; custom state estimation is not required.
+Navigation generates target geometry. The state-machine coordinator owns mission
+state and dispatch; Safety checks commands and Motion executes them. Navigation
+does not call Motion or change mission state.
 
-## Inputs and outputs
+The [integration contract](../INTEGRATION_README.md#2-universal-state-ownership)
+defines the eight existing mission states. A separate waypoint mission with
+`TAKEOFF`, `WAYPOINT`, `RETURN`, `ALIGN`, or `LAND` states is not implemented.
+Waypoint geometry/execution utilities do not establish another mission machine.
 
-- Inputs: timestamped PX4 state, mission configuration, safety status, docking progress.
-- Outputs: motion targets, docking requests, mission state, and transition logs.
-- State includes position, velocity, orientation, frame, timestamp, flight mode, and validity.
-- Keep estimated state, command targets, and simulator ground truth distinct. Ground truth is useful for evaluation.
-
-## First tasks
-
-1. Define state and target contracts with motion, CV, docking, and safety.
-2. Record telemetry with explicit units and coordinate frames.
-3. Test mission transitions using fake telemetry.
-4. Execute a small waypoint route in simulation.
-5. Hand control to docking on return and handle completion or abort.
-
-Candidate states: IDLE, TAKEOFF, WAYPOINT, RETURN, ALIGN, LAND, ABORT. Agree which module owns each transition; docking owns its internal alignment/descent sequence.
-
-## Acceptance evidence
-
-The mission follows a configured route and returns to the pad area. Logs explain every state change. Invalid or stale telemetry produces a defined response rather than continued use of old state.
+`run_loop.py` currently sends no command in `TRACKING`: connecting Navigation's
+standoff target to that coordinator path remains integration work.
 
 ## Implemented
 
@@ -38,10 +27,7 @@ or changes mission state.
 | [`routes.py`](routes.py) | `build_route(points, altitude_m, start)` turns a list of points into waypoint poses, facing the direction of travel, for Motion's [`WaypointExecutor`](../motion_engine/waypoints.py) |
 
 ```bash
-py -3 -m pytest tests/test_navigation.py motion_engine/tests/test_waypoints.py
+python -m pytest tests/test_navigation.py motion_engine/tests/test_waypoints.py
 ```
 
-The candidate waypoint mission states above (`TAKEOFF`, `WAYPOINT`, ...) are
-still deferred by [INTEGRATION_README §2](../INTEGRATION_README.md); whether
-waypoint missions are in this milestone is an open question for Jeff and the
-team.
+Run from the repository root in the environment described in the [CI guide](../docs/CI.md).

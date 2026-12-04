@@ -3,6 +3,8 @@ name: Universal Log CI
 on:
   pull_request:
     paths:
+      - 'navigation/**'
+      - 'safety_layer/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
@@ -14,6 +16,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'navigation/**'
+      - 'safety_layer/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'

@@ -3,6 +3,7 @@ name: CV CI
 on:
   pull_request:
     paths:
+      - 'safety_layer/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
@@ -15,6 +16,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'safety_layer/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
