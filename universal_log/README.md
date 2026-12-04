@@ -67,10 +67,6 @@ UniversalLog(
 )
 ```
 
-The bundled sample entries are in `test_states.json`. The `main()` sample
-runner at the bottom of `Universal_log.py` is commented out, so running that
-file does not execute the sample.
-
 When an application creates a `UniversalLog` entry, the logger will:
 
 - validate the input as a JSON object
@@ -80,6 +76,36 @@ When an application creates a `UniversalLog` entry, the logger will:
 
 The `logs` directory is created automatically when the first log entry is
 written. Its generated log files are ignored by Git.
+
+## Testing
+
+The overall Universal Log behavior is tested by
+`motion_engine/tests/test_universal_logging.py`. The test module exercises the
+real shared logger through the Motion and Computer Vision adapters instead of
+testing only standalone sample entries.
+
+The main test interactions are:
+
+- `UniversalLogSink` converts motion log records into `{"State", "Details"}`
+  dictionaries and sends them to `UniversalLog`.
+- The tests compare adapter output with `MemoryLogSink` records to confirm that
+  motion events, decisions, timestamps, and synthetic-truth data are preserved.
+- `cv/universal_logging.py` loads and calls the shared `UniversalLog` class,
+  allowing CV and Motion entries to be written into the same logger run file.
+- Tests verify state enums, missing or unknown states, compact JSON details,
+  non-JSON-safe values, per-run file creation, and cross-module logging.
+- Unknown states are expected to produce `ERROR` log records, while known states
+  such as `TRACKING`, `HOVERING`, and `DOCKING_APPROACH` produce `INFO` records.
+
+The CV test suite also includes
+`tests/test_computer_vision.py::test_real_universal_log_writes_observations`,
+which runs real CV observations through the adapter and confirms that they are
+written by `UniversalLog` rather than only collected in memory.
+
+Tests replace the shared logger's normal handlers with temporary file handlers
+when needed, so test output does not add generated files to `universal_log/logs`.
+The logger's real file-handler behavior is still exercised and its output format
+is verified.
 
 ## Error handling
 
