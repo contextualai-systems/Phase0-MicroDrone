@@ -115,6 +115,17 @@ def _launch_timed_out(context, now_ns) -> bool:
     return _timer_reached(context.get("launch_started_ns"), now_ns, config.LAUNCH_TIMEOUT_NS)
 
 
+def _valid_percent(percent) -> bool:
+    """Is this a battery reading that could be real?
+
+    It has to be a number from 0 to 100. True/False and "not a number" don't
+    count, and neither does anything out of range (Section 4 of the contract).
+    """
+    if isinstance(percent, bool) or not isinstance(percent, (int, float)):
+        return False
+    return 0 <= percent <= 100  # also False for "not a number" and infinity
+
+
 def _on_pad(vehicle, dock) -> bool:
     """Is the drone sitting on the landing pad?
 
@@ -181,7 +192,9 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
 
     # Can we trust each piece?
     vehicle_ok = _fresh(vehicle, now_ns)
-    battery_ok = _fresh(battery, now_ns)
+    # A reading that can't be real is treated the same as no reading at all.
+    percent = battery.get("percent")
+    battery_ok = _fresh(battery, now_ns) and _valid_percent(percent)
     environment_ok = _fresh(environment, now_ns)
     dock_ok = _fresh(dock, now_ns)
 
@@ -198,11 +211,9 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
     )
 
     # Work out the battery situation once, so we don't repeat ourselves.
-    percent = battery.get("percent")
-    battery_known = battery_ok and isinstance(percent, (int, float))
-    battery_critical = battery_known and percent <= config.BATTERY_CRITICAL_PCT
-    battery_low = battery_known and percent <= config.BATTERY_LOW_PCT
-    battery_recovered = battery_known and percent >= config.BATTERY_RECOVERED_PCT
+    battery_critical = battery_ok and percent <= config.BATTERY_CRITICAL_PCT
+    battery_low = battery_ok and percent <= config.BATTERY_LOW_PCT
+    battery_recovered = battery_ok and percent >= config.BATTERY_RECOVERED_PCT
 
     # ---------- LEVEL 1: EMERGENCY ----------
     # Only while flying. On the ground there's nothing to land, we just

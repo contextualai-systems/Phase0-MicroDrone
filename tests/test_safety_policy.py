@@ -67,6 +67,35 @@ class TestAllClear(unittest.TestCase):
         self.assertEqual(result.reasons, ())  # no complaints
 
 
+class TestBadBatteryReadings(unittest.TestCase):
+    BAD = (150, 100.1, -0.1, -5, float("nan"), float("inf"), float("-inf"),
+           True, False, "80", None)
+
+    def test_bad_reading_in_flight_is_emergency(self):
+        """A reading that can't be real means we don't know the charge."""
+        for percent in self.BAD:
+            with self.subTest(percent=percent):
+                result = assess(snapshot(battery={"percent": percent}), NOW)
+                self.assertTrue(result.emergency)
+                self.assertIn("stale_battery", result.reasons)
+                self.assertNotIn("critical_battery", result.reasons)
+
+    def test_bad_reading_on_the_ground_blocks_launch(self):
+        for percent in self.BAD:
+            with self.subTest(percent=percent):
+                result = assess(snapshot(flight_active=False, battery={"percent": percent}), NOW)
+                self.assertFalse(result.emergency)
+                self.assertFalse(result.allows("launch"))
+                self.assertFalse(result.battery_recovered)
+                self.assertIn("stale_battery", result.reasons)
+
+    def test_zero_and_full_are_real_readings(self):
+        for percent in (0, 100):
+            with self.subTest(percent=percent):
+                result = assess(snapshot(battery={"percent": percent}), NOW)
+                self.assertNotIn("stale_battery", result.reasons)
+
+
 class TestEmergency(unittest.TestCase):
     def test_critical_battery_in_flight_is_emergency(self):
         """Nearly dead battery while flying: land right now."""
