@@ -61,18 +61,3 @@ class UniversalLog:
             logger._universal_console_handler = None
 
         logger.log(level, message)
-
-"""
-def main():
-    print_to_terminal = True
-    test_file = Path(__file__).with_name("test_states.json")
-    with test_file.open(encoding="utf-8") as json_file:
-        test_entries = json.load(json_file)
-
-    for entry in test_entries:
-        UniversalLog(entry, print_to_terminal=print_to_terminal)
-
-
-if __name__ == "__main__":
-    main()
-"""
