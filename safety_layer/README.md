@@ -65,6 +65,7 @@ First level that applies wins:
    | Hazard | Blocks |
    |---|---|
    | Low battery (≤20%) | launch, tracking |
+   | Drone past the 150 m fence or above the 30 m ceiling, in flight | launch, tracking |
    | People nearby / cart moving | launch, tracking, approach, descent |
    | Camera failure | launch, tracking |
    | Missing pad data | approach, descent |
@@ -98,6 +99,12 @@ First level that applies wins:
    Whether there is a bird to chase is the state machine's call, not Safety's.
 
 5. **Proceed** — permit the rest.
+
+The fence and ceiling are checked twice: on each order's destination, and on
+where the drone actually is (`geofence_breach`, `altitude_ceiling`). Being
+outside makes the drone come home; it is not an emergency landing. This choice
+still needs team agreement. A battery percent outside 0-100, or not a number,
+counts as `stale_battery`.
 
 **Anything unknown counts as unsafe.** Missing, invalid, or stale (>0.5 s) data
 blocks whatever depends on it. A grounded emergency inhibits launch rather than

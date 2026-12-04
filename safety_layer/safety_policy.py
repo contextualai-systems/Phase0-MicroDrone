@@ -141,6 +141,27 @@ def _on_pad(vehicle, dock) -> bool:
     return distance <= config.DOCK_ALIGNMENT_TOLERANCE_M
 
 
+def _position_problems(vehicle) -> List[str]:
+    """Has the drone itself gone past the fence or above the ceiling?
+
+    check_command() stops orders that aim outside the limits. This looks at
+    where the drone actually is, which drift or a speed order can change.
+    The fence is centred on the pad at (0, 0), as in check_command().
+    """
+    pose = vehicle.get("pose") or {}
+    x, y, z = pose.get("x"), pose.get("y"), pose.get("z")
+
+    def number(n):
+        return isinstance(n, (int, float)) and not isinstance(n, bool)
+
+    problems = []
+    if number(x) and number(y) and math.hypot(x, y) > config.GEOFENCE_RADIUS_M:
+        problems.append("geofence_breach")
+    if number(z) and z > config.ALTITUDE_CEILING_M:
+        problems.append("altitude_ceiling")
+    return problems
+
+
 def _launch_problems(vehicle, environment, dock, vehicle_ok, environment_ok, dock_ok) -> List[str]:
     """What's stopping a takeoff right now? Only asked while on the ground.
 
@@ -275,6 +296,15 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
         blocked.update(("launch", "tracking"))
         reasons.append("operator_abort_unacknowledged")
 
+    # Past the fence or above the ceiling in flight: stop chasing and come
+    # home. Docking turns the blocked tracking into a return request, and
+    # holding, approach and descent stay allowed so it can get back.
+    if flight_active and vehicle_ok:
+        outside = _position_problems(vehicle)
+        if outside:
+            blocked.update(("launch", "tracking"))
+            reasons.extend(outside)
+
     if battery_low:
         # Not enough charge to fly around, but enough to come home and land.
         blocked.update(("launch", "tracking"))
@@ -364,9 +394,3 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
         reasons=tuple(dict.fromkeys(reasons)),
         timestamp_ns=now_ns,
     )
-
-
-# STILL TO DO:
-# - Check an actual order (like "fly to this spot") against the speed and
-#   fence limits in config.py, and swap in a safe one if it breaks a rule.
-# - Send our answers to the team's shared log once it's ready.

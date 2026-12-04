@@ -96,6 +96,48 @@ class TestBadBatteryReadings(unittest.TestCase):
                 self.assertNotIn("stale_battery", result.reasons)
 
 
+class TestPositionLimits(unittest.TestCase):
+    def at(self, x=0.0, y=0.0, z=10.0, flight_active=True):
+        pose = {"x": x, "y": y, "z": z, "yaw_deg": 0.0}
+        return assess(snapshot(flight_active=flight_active, vehicle={"pose": pose}), NOW)
+
+    def assert_return_only(self, result, reason):
+        self.assertIn(reason, result.reasons)
+        self.assertFalse(result.emergency)
+        self.assertFalse(result.abort)
+        self.assertFalse(result.allows("tracking"))
+        self.assertFalse(result.allows("launch"))
+        for action in ("approach", "descent", "hold"):
+            self.assertTrue(result.allows(action), action)
+
+    def test_past_the_fence(self):
+        self.assert_return_only(self.at(x=150.1), "geofence_breach")
+        self.assert_return_only(self.at(x=-120.0, y=-120.0), "geofence_breach")
+
+    def test_above_the_ceiling(self):
+        self.assert_return_only(self.at(z=30.1), "altitude_ceiling")
+
+    def test_exactly_on_the_limits_is_allowed(self):
+        result = self.at(x=150.0, z=30.0)
+        self.assertEqual(result.reasons, ())
+        self.assertTrue(result.allows("tracking"))
+
+    def test_not_reported_on_the_ground(self):
+        result = self.at(x=500.0, z=0.0, flight_active=False)
+        self.assertNotIn("geofence_breach", result.reasons)
+        self.assertFalse(result.allows("launch"))  # not on the pad
+
+    def test_docking_asks_to_come_home(self):
+        from docking.states.docking_controller import (
+            DockingConfig, DockingInput, compute_return_request)
+
+        inputs = DockingInput(mission_state="TRACKING", flight_active=True,
+                              safety=self.at(x=200.0))
+        request = compute_return_request(inputs, NOW, DockingConfig())
+        self.assertTrue(request.should_dock)
+        self.assertIn("geofence_breach", request.reasons)
+
+
 class TestEmergency(unittest.TestCase):
     def test_critical_battery_in_flight_is_emergency(self):
         """Nearly dead battery while flying: land right now."""
