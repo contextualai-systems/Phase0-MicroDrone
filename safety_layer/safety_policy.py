@@ -126,6 +126,17 @@ def _valid_percent(percent) -> bool:
     return 0 <= percent <= 100  # also False for "not a number" and infinity
 
 
+def _position_known(vehicle) -> bool:
+    """Can we read where the drone is? x, y and z must all be real numbers."""
+    pose = vehicle.get("pose")
+    if not isinstance(pose, dict):
+        return False
+    return all(
+        isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n)
+        for n in (pose.get("x"), pose.get("y"), pose.get("z"))
+    )
+
+
 def _on_pad(vehicle, dock) -> bool:
     """Is the drone sitting on the landing pad?
 
@@ -148,16 +159,11 @@ def _position_problems(vehicle) -> List[str]:
     where the drone actually is, which drift or a speed order can change.
     The fence is centred on the pad at (0, 0), as in check_command().
     """
-    pose = vehicle.get("pose") or {}
-    x, y, z = pose.get("x"), pose.get("y"), pose.get("z")
-
-    def number(n):
-        return isinstance(n, (int, float)) and not isinstance(n, bool)
-
+    pose = vehicle["pose"]  # already checked by _position_known()
     problems = []
-    if number(x) and number(y) and math.hypot(x, y) > config.GEOFENCE_RADIUS_M:
+    if math.hypot(pose["x"], pose["y"]) > config.GEOFENCE_RADIUS_M:
         problems.append("geofence_breach")
-    if number(z) and z > config.ALTITUDE_CEILING_M:
+    if pose["z"] > config.ALTITUDE_CEILING_M:
         problems.append("altitude_ceiling")
     return problems
 
@@ -212,7 +218,9 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
     context = snapshot.get("context") or {}          # what the drone is up to
 
     # Can we trust each piece?
-    vehicle_ok = _fresh(vehicle, now_ns)
+    vehicle_fresh = _fresh(vehicle, now_ns)
+    # Fresh data with no readable position still means we don't know where it is.
+    vehicle_ok = vehicle_fresh and _position_known(vehicle)
     # A reading that can't be real is treated the same as no reading at all.
     percent = battery.get("percent")
     battery_ok = _fresh(battery, now_ns) and _valid_percent(percent)
@@ -226,7 +234,7 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
     # "not flying": the motors may still be on (just landed, or about to take
     # off). We only say yes when fresh data clearly says so.
     grounded = (
-        vehicle_ok
+        vehicle_fresh
         and vehicle.get("grounded") is True
         and vehicle.get("airborne") is not True
     )

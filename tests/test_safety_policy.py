@@ -138,6 +138,34 @@ class TestPositionLimits(unittest.TestCase):
         self.assertIn("geofence_breach", request.reasons)
 
 
+class TestUnreadablePosition(unittest.TestCase):
+    GOOD = {"x": 0.0, "y": 0.0, "z": 10.0, "yaw_deg": 0.0}
+
+    def bad_poses(self):
+        yield None
+        yield {}
+        for axis in ("x", "y", "z"):
+            for value in (None, float("nan"), float("inf"), "5", True):
+                yield {**self.GOOD, axis: value}
+
+    def test_in_flight_is_emergency(self):
+        for pose in self.bad_poses():
+            with self.subTest(pose=pose):
+                result = assess(snapshot(vehicle={"pose": pose}), NOW)
+                self.assertTrue(result.emergency)
+                self.assertIn("stale_vehicle", result.reasons)
+                self.assertFalse(result.allows("hold"))
+
+    def test_on_the_ground_blocks_launch_but_stays_grounded(self):
+        """Still on the ground, so Safety must be able to turn the motors off."""
+        for pose in self.bad_poses():
+            with self.subTest(pose=pose):
+                result = assess(snapshot(flight_active=False, vehicle={"pose": pose}), NOW)
+                self.assertFalse(result.emergency)
+                self.assertFalse(result.allows("launch"))
+                self.assertTrue(result.grounded)
+
+
 class TestEmergency(unittest.TestCase):
     def test_critical_battery_in_flight_is_emergency(self):
         """Nearly dead battery while flying: land right now."""
