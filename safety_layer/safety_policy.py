@@ -115,6 +115,24 @@ def _launch_timed_out(context, now_ns) -> bool:
     return _timer_reached(context.get("launch_started_ns"), now_ns, config.LAUNCH_TIMEOUT_NS)
 
 
+def _valid_percent(percent) -> bool:
+    """Could this battery reading be real? It must be a number from 0 to 100."""
+    if isinstance(percent, bool) or not isinstance(percent, (int, float)):
+        return False
+    return 0 <= percent <= 100  # also False for "not a number" and infinity
+
+
+def _position_known(vehicle) -> bool:
+    """Can we read where the drone is? x, y and z must all be real numbers."""
+    pose = vehicle.get("pose")
+    if not isinstance(pose, dict):
+        return False
+    return all(
+        isinstance(n, (int, float)) and not isinstance(n, bool) and math.isfinite(n)
+        for n in (pose.get("x"), pose.get("y"), pose.get("z"))
+    )
+
+
 def _on_pad(vehicle, dock) -> bool:
     """Is the drone sitting on the landing pad?
 
@@ -128,6 +146,21 @@ def _on_pad(vehicle, dock) -> bool:
         return False
     distance = math.hypot(pose["x"] - pad["x"], pose["y"] - pad["y"])
     return distance <= config.DOCK_ALIGNMENT_TOLERANCE_M
+
+
+def _position_problems(vehicle) -> List[str]:
+    """Is the drone itself too far from the pad, or too high?
+
+    check_command() checks where an order is aiming. This checks where the
+    drone really is. The pad is at (0, 0).
+    """
+    pose = vehicle["pose"]  # already checked by _position_known()
+    problems = []
+    if math.hypot(pose["x"], pose["y"]) > config.GEOFENCE_RADIUS_M:
+        problems.append("geofence_breach")
+    if pose["z"] > config.ALTITUDE_CEILING_M:
+        problems.append("altitude_ceiling")
+    return problems
 
 
 def _launch_problems(vehicle, environment, dock, vehicle_ok, environment_ok, dock_ok) -> List[str]:
@@ -180,8 +213,12 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
     context = snapshot.get("context") or {}          # what the drone is up to
 
     # Can we trust each piece?
-    vehicle_ok = _fresh(vehicle, now_ns)
-    battery_ok = _fresh(battery, now_ns)
+    vehicle_fresh = _fresh(vehicle, now_ns)
+    # Fresh data with no readable position still means we don't know where it is.
+    vehicle_ok = vehicle_fresh and _position_known(vehicle)
+    # A reading that can't be real is treated the same as no reading at all.
+    percent = battery.get("percent")
+    battery_ok = _fresh(battery, now_ns) and _valid_percent(percent)
     environment_ok = _fresh(environment, now_ns)
     dock_ok = _fresh(dock, now_ns)
 
@@ -192,17 +229,15 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
     # "not flying": the motors may still be on (just landed, or about to take
     # off). We only say yes when fresh data clearly says so.
     grounded = (
-        vehicle_ok
+        vehicle_fresh
         and vehicle.get("grounded") is True
         and vehicle.get("airborne") is not True
     )
 
     # Work out the battery situation once, so we don't repeat ourselves.
-    percent = battery.get("percent")
-    battery_known = battery_ok and isinstance(percent, (int, float))
-    battery_critical = battery_known and percent <= config.BATTERY_CRITICAL_PCT
-    battery_low = battery_known and percent <= config.BATTERY_LOW_PCT
-    battery_recovered = battery_known and percent >= config.BATTERY_RECOVERED_PCT
+    battery_critical = battery_ok and percent <= config.BATTERY_CRITICAL_PCT
+    battery_low = battery_ok and percent <= config.BATTERY_LOW_PCT
+    battery_recovered = battery_ok and percent >= config.BATTERY_RECOVERED_PCT
 
     # ---------- LEVEL 1: EMERGENCY ----------
     # Only while flying. On the ground there's nothing to land, we just
@@ -263,6 +298,14 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
         # chasing birds, no new takeoff. Coming home and landing stay allowed.
         blocked.update(("launch", "tracking"))
         reasons.append("operator_abort_unacknowledged")
+
+    # Too far or too high while flying: stop chasing and come home. Holding,
+    # approach and descent stay allowed so it can get back.
+    if flight_active and vehicle_ok:
+        outside = _position_problems(vehicle)
+        if outside:
+            blocked.update(("launch", "tracking"))
+            reasons.extend(outside)
 
     if battery_low:
         # Not enough charge to fly around, but enough to come home and land.
@@ -353,9 +396,3 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
         reasons=tuple(dict.fromkeys(reasons)),
         timestamp_ns=now_ns,
     )
-
-
-# STILL TO DO:
-# - Check an actual order (like "fly to this spot") against the speed and
-#   fence limits in config.py, and swap in a safe one if it breaks a rule.
-# - Send our answers to the team's shared log once it's ready.

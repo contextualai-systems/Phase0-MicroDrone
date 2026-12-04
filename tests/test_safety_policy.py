@@ -67,6 +67,105 @@ class TestAllClear(unittest.TestCase):
         self.assertEqual(result.reasons, ())  # no complaints
 
 
+class TestBadBatteryReadings(unittest.TestCase):
+    BAD = (150, 100.1, -0.1, -5, float("nan"), float("inf"), float("-inf"),
+           True, False, "80", None)
+
+    def test_bad_reading_in_flight_is_emergency(self):
+        """A reading that can't be real means we don't know the charge."""
+        for percent in self.BAD:
+            with self.subTest(percent=percent):
+                result = assess(snapshot(battery={"percent": percent}), NOW)
+                self.assertTrue(result.emergency)
+                self.assertIn("stale_battery", result.reasons)
+                self.assertNotIn("critical_battery", result.reasons)
+
+    def test_bad_reading_on_the_ground_blocks_launch(self):
+        for percent in self.BAD:
+            with self.subTest(percent=percent):
+                result = assess(snapshot(flight_active=False, battery={"percent": percent}), NOW)
+                self.assertFalse(result.emergency)
+                self.assertFalse(result.allows("launch"))
+                self.assertFalse(result.battery_recovered)
+                self.assertIn("stale_battery", result.reasons)
+
+    def test_zero_and_full_are_real_readings(self):
+        for percent in (0, 100):
+            with self.subTest(percent=percent):
+                result = assess(snapshot(battery={"percent": percent}), NOW)
+                self.assertNotIn("stale_battery", result.reasons)
+
+
+class TestPositionLimits(unittest.TestCase):
+    def at(self, x=0.0, y=0.0, z=10.0, flight_active=True):
+        pose = {"x": x, "y": y, "z": z, "yaw_deg": 0.0}
+        return assess(snapshot(flight_active=flight_active, vehicle={"pose": pose}), NOW)
+
+    def assert_return_only(self, result, reason):
+        self.assertIn(reason, result.reasons)
+        self.assertFalse(result.emergency)
+        self.assertFalse(result.abort)
+        self.assertFalse(result.allows("tracking"))
+        self.assertFalse(result.allows("launch"))
+        for action in ("approach", "descent", "hold"):
+            self.assertTrue(result.allows(action), action)
+
+    def test_past_the_fence(self):
+        self.assert_return_only(self.at(x=150.1), "geofence_breach")
+        self.assert_return_only(self.at(x=-120.0, y=-120.0), "geofence_breach")
+
+    def test_above_the_ceiling(self):
+        self.assert_return_only(self.at(z=30.1), "altitude_ceiling")
+
+    def test_exactly_on_the_limits_is_allowed(self):
+        result = self.at(x=150.0, z=30.0)
+        self.assertEqual(result.reasons, ())
+        self.assertTrue(result.allows("tracking"))
+
+    def test_not_reported_on_the_ground(self):
+        result = self.at(x=500.0, z=0.0, flight_active=False)
+        self.assertNotIn("geofence_breach", result.reasons)
+        self.assertFalse(result.allows("launch"))  # not on the pad
+
+    def test_docking_asks_to_come_home(self):
+        from docking.states.docking_controller import (
+            DockingConfig, DockingInput, compute_return_request)
+
+        inputs = DockingInput(mission_state="TRACKING", flight_active=True,
+                              safety=self.at(x=200.0))
+        request = compute_return_request(inputs, NOW, DockingConfig())
+        self.assertTrue(request.should_dock)
+        self.assertIn("geofence_breach", request.reasons)
+
+
+class TestUnreadablePosition(unittest.TestCase):
+    GOOD = {"x": 0.0, "y": 0.0, "z": 10.0, "yaw_deg": 0.0}
+
+    def bad_poses(self):
+        yield None
+        yield {}
+        for axis in ("x", "y", "z"):
+            for value in (None, float("nan"), float("inf"), "5", True):
+                yield {**self.GOOD, axis: value}
+
+    def test_in_flight_is_emergency(self):
+        for pose in self.bad_poses():
+            with self.subTest(pose=pose):
+                result = assess(snapshot(vehicle={"pose": pose}), NOW)
+                self.assertTrue(result.emergency)
+                self.assertIn("stale_vehicle", result.reasons)
+                self.assertFalse(result.allows("hold"))
+
+    def test_on_the_ground_blocks_launch_but_stays_grounded(self):
+        """Still on the ground, so Safety must be able to turn the motors off."""
+        for pose in self.bad_poses():
+            with self.subTest(pose=pose):
+                result = assess(snapshot(flight_active=False, vehicle={"pose": pose}), NOW)
+                self.assertFalse(result.emergency)
+                self.assertFalse(result.allows("launch"))
+                self.assertTrue(result.grounded)
+
+
 class TestEmergency(unittest.TestCase):
     def test_critical_battery_in_flight_is_emergency(self):
         """Nearly dead battery while flying: land right now."""
