@@ -116,11 +116,7 @@ def _launch_timed_out(context, now_ns) -> bool:
 
 
 def _valid_percent(percent) -> bool:
-    """Is this a battery reading that could be real?
-
-    It has to be a number from 0 to 100. True/False and "not a number" don't
-    count, and neither does anything out of range (Section 4 of the contract).
-    """
+    """Could this battery reading be real? It must be a number from 0 to 100."""
     if isinstance(percent, bool) or not isinstance(percent, (int, float)):
         return False
     return 0 <= percent <= 100  # also False for "not a number" and infinity
@@ -153,11 +149,10 @@ def _on_pad(vehicle, dock) -> bool:
 
 
 def _position_problems(vehicle) -> List[str]:
-    """Has the drone itself gone past the fence or above the ceiling?
+    """Is the drone itself too far from the pad, or too high?
 
-    check_command() stops orders that aim outside the limits. This looks at
-    where the drone actually is, which drift or a speed order can change.
-    The fence is centred on the pad at (0, 0), as in check_command().
+    check_command() checks where an order is aiming. This checks where the
+    drone really is. The pad is at (0, 0).
     """
     pose = vehicle["pose"]  # already checked by _position_known()
     problems = []
@@ -304,9 +299,8 @@ def assess(snapshot: dict, now_ns: int) -> SafetyAssessment:
         blocked.update(("launch", "tracking"))
         reasons.append("operator_abort_unacknowledged")
 
-    # Past the fence or above the ceiling in flight: stop chasing and come
-    # home. Docking turns the blocked tracking into a return request, and
-    # holding, approach and descent stay allowed so it can get back.
+    # Too far or too high while flying: stop chasing and come home. Holding,
+    # approach and descent stay allowed so it can get back.
     if flight_active and vehicle_ok:
         outside = _position_problems(vehicle)
         if outside:
