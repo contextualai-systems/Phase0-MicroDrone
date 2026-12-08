@@ -170,6 +170,48 @@ def test_missing_state_defaults_to_idle_like_cv():
     assert {r["State"] for r in written} == {"IDLE"}
 
 
+@pytest.mark.parametrize("state", [None, 123, "", "   ", []])
+def test_state_must_be_a_nonempty_string(state):
+    with pytest.raises(ValueError, match="'State' must be a nonempty string"):
+        universal_log_module.UniversalLog({"State": state, "Details": {}})
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [None, 123, "", "   ", "not-a-timestamp"],
+)
+def test_timestamp_must_be_a_valid_iso_string(timestamp):
+    with pytest.raises(ValueError, match="'Timestamp'"):
+        universal_log_module.UniversalLog({
+            "State": "IDLE",
+            "Timestamp": timestamp,
+            "Details": {},
+        })
+
+
+def test_valid_iso_timestamps_are_accepted(universal_log_file):
+    universal_log_module.UniversalLog({
+        "State": "IDLE",
+        "Timestamp": "2026-10-09T16:00:00Z",
+        "Details": {},
+    })
+
+
+@pytest.mark.parametrize(
+    ("details", "error"),
+    [
+        ({"value": float("nan")}, ValueError),
+        ({"value": float("inf")}, ValueError),
+        ({"value": ("tuple", "is-not-json")}, TypeError),
+        ({1: "string-key-required"}, TypeError),
+        ({"value": object()}, TypeError),
+    ],
+)
+def test_details_must_contain_only_json_safe_values(details, error):
+    with pytest.raises(error):
+        universal_log_module.UniversalLog({"State": "IDLE", "Details": details})
+
+
 def test_unknown_state_is_kept_and_flagged_by_universal_log(universal_log_file):
     UniversalLogSink().log("MOTION", "hover", state="NOT_A_STATE", t=0.0)
     level, state, _ = _parse(universal_log_file()[0])
