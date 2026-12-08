@@ -9,14 +9,14 @@ branch. A feature-branch push alone does not trigger a run.
 | Workflow | Existing coverage |
 | --- | --- |
 | CV CI | CV observation interface, perception, and benchmark tests |
-| Motion CI | All tests under `motion_engine/tests`, including failure injection and trace checks |
+| Motion CI | All tests under `motion_engine/tests`, including failure injection and trace checks, plus the Navigation tests in `tests/test_navigation.py` |
 | State Machine CI | Mission transitions, demos, and Motion/state-machine alignment |
 | Safety CI | Policy, legacy decisions, concrete command checks, and the Motion adapter |
 | Universal Log CI | Shared logger output, serialization, and Motion/CV logging interoperability |
 | Docking CI | Alignment, phases, replay, hazard cancellation, and Safety policy/command checks |
 
-Navigation and Simulation currently contain documentation and placeholders, with
-no runnable module tests. Hardware and Electronics also have no Python test
+Simulation currently contains documentation and placeholders, with no runnable
+module tests. Hardware and Electronics also have no Python test
 suites. Add CI jobs for those modules when they have a meaningful runnable check.
 These workflows do not install PX4, ROS, Gazebo, or external submodules, and do
 not change mission behavior or deploy anything.
@@ -45,8 +45,9 @@ python -m pip install -r requirements-ci.txt -r cv/requirements.txt
 python -B -m unittest discover -s tests -p 'test_computer_vision.py' -v
 python -B -m unittest discover -s tests -p 'test_cv*.py' -v
 
-# Motion
+# Motion and Navigation
 python -B -m pytest motion_engine/tests -v
+python -B -m pytest tests/test_navigation.py -v
 
 # State Machine
 python -B -m pytest state_machine/tests motion_engine/tests/test_state_machine_alignment.py -v
