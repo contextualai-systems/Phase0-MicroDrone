@@ -149,10 +149,14 @@ is verified.
 
 ## Error handling
 
-The class raises `TypeError` if:
+The class raises `TypeError` or `ValueError` for malformed input:
 
-- the incoming log entry is not a dictionary
-- the `Details` field is not a dictionary
+- `TypeError` if the incoming log entry is not a dictionary
+- `ValueError` if `State` is present but is not a nonempty string
+- `ValueError` if `Timestamp` is present but is not a nonempty valid ISO 8601 string
+- `TypeError` if `Details` is not a dictionary
+- `TypeError` or `ValueError` if `Details` contains unsupported types, non-string
+  keys, or non-finite floats
 
 This makes it easy to catch malformed log input early.
 
