@@ -186,14 +186,3 @@ alignment/descent sequence.
 The mission follows a configured route and returns to the pad area. Logs
 explain every state change. Invalid or stale telemetry produces a defined
 response rather than continued use of old state.
-
-## Open questions
-
-- **Are waypoint missions in this milestone?** The candidate waypoint
-  mission states above (`TAKEOFF`, `WAYPOINT`, ...) are deferred by
-  [INTEGRATION_README §2](../INTEGRATION_README.md), but START_HERE's
-  semester demo includes waypoints. This is open for Jeff and the team.
-- **Who calls `standoff_target` in `TRACKING`?** Until the coordinator does,
-  tracking has no movement target.
-- **CI.** Should `tests/test_navigation.py` join a workflow (for example
-  `motion-ci.yml`, with `navigation/**` in its paths)?
