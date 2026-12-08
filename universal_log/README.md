@@ -24,7 +24,9 @@ The logger then creates a message in this format:
 [timestamp] STATE: {"altitude":12.4,"battery":88,"mode":"autonomous"}
 ```
 
-It stores the entry in a per-run log file and optionally prints it to the console. If the `State` is one of the known values, it logs at `INFO`; otherwise it logs at `ERROR`.
+It stores the entry in a per-run log file and optionally prints it to the console.
+If `Timestamp` is omitted, Universal Log generates one in UTC. If `State` is
+one of the known values, it logs at `INFO`; otherwise it logs at `ERROR`.
 
 ## Supported states
 
@@ -43,7 +45,7 @@ Any other state is treated as an unexpected/error condition.
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.12 or 3.14 (the versions used by Universal Log CI)
 - Standard library only (`json`, `logging`, `datetime`, `pathlib`)
 
 ## Usage
@@ -75,7 +77,45 @@ When an application creates a `UniversalLog` entry, the logger will:
 - print the message to the terminal if `print_to_terminal=True`
 
 The `logs` directory is created automatically when the first log entry is
-written. Its generated log files are ignored by Git.
+written. Generated files are ignored by Git, while `logs/.gitkeep` keeps the
+directory in the repository. Each Python logger run reuses one file handler,
+so entries in a process share the same run file.
+
+## Component integration
+
+Computer Vision can send observations through the shared bridge:
+
+```python
+from cv.universal_logging import log_entry
+
+log_entry({
+    "State": "TRACKING",
+    "Details": {
+        "module": "CV",
+        "event": "observation",
+        "source_id": "synthetic",
+    },
+})
+```
+
+Motion can preserve its `LogSink` interface and write the same log format:
+
+```python
+from motion_engine.universal_logging import UniversalLogSink
+
+logger = UniversalLogSink()
+logger.log(
+    "MOTION",
+    "move_to",
+    state="TRACKING",
+    fields={"x": 2.0, "y": 1.0},
+    t=1.5,
+)
+```
+
+Motion entries include `module`, `event`, `t`, `fields`,
+`synthetic_truth`, and `decision` in `Details`. The `t` value is Motion
+simulation time; the outer timestamp is the wall-clock emission time.
 
 ## Testing
 
