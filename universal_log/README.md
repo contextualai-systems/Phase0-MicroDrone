@@ -26,7 +26,8 @@ The logger then creates a message in this format:
 
 It stores the entry in a per-run log file and optionally prints it to the console.
 If `Timestamp` is omitted, Universal Log generates one in UTC. If `State` is
-one of the known values, it logs at `INFO`; otherwise it logs at `ERROR`.
+omitted, it defaults to `UNKNOWN`. Known states log at `INFO`; any other state
+logs at `ERROR`.
 
 ## Supported states
 
@@ -73,7 +74,8 @@ When an application creates a `UniversalLog` entry, the logger will:
 
 - validate the input as a JSON object
 - ensure `Details` is a dictionary
-- write the log entry to `universal_log/logs/logged_states_<date>_<time>.log`
+- write the log entry to
+  `universal_log/logs/logged_states_<YYYYMMDD>_<HHMMSS>_<microseconds>.log`
 - print the message to the terminal if `print_to_terminal=True`
 
 The `logs` directory is created automatically when the first log entry is
@@ -119,6 +121,12 @@ simulation time; the outer timestamp is the wall-clock emission time.
 
 ## Testing
 
+Run the shared logger tests from the repository root with:
+
+```sh
+python -m pytest motion_engine/tests/test_universal_logging.py -v
+```
+
 The overall Universal Log behavior is tested by
 `motion_engine/tests/test_universal_logging.py`. The test module exercises the
 real shared logger through the Motion and Computer Vision adapters instead of
@@ -145,7 +153,9 @@ written by `UniversalLog` rather than only collected in memory.
 Tests replace the shared logger's normal handlers with temporary file handlers
 when needed, so test output does not add generated files to `universal_log/logs`.
 The logger's real file-handler behavior is still exercised and its output format
-is verified.
+is verified. To create a log in the repository's `logs` directory, run an
+application entry point that calls `UniversalLog` without replacing its file
+handler; the tests intentionally do not leave a persistent log there.
 
 ## Error handling
 
