@@ -25,6 +25,7 @@ KNOWN_STATES = {
 
 def _validate_timestamp(timestamp):
     """Validate that a caller-provided timestamp is an ISO 8601 string."""
+    # Normalize a trailing Z so ISO parsing behaves consistently across runtimes.
     iso_timestamp = timestamp[:-1] + "+00:00" if timestamp.endswith("Z") else timestamp
     try:
         datetime.fromisoformat(iso_timestamp)
@@ -34,15 +35,12 @@ def _validate_timestamp(timestamp):
 
 def _validate_json_value(value, path):
     """Reject values that plain json.dumps would not preserve as JSON data."""
+    # Primitive values are already JSON-compatible; containers are checked recursively.
     if value is None or isinstance(value, (bool, int, str)):
         return
     if isinstance(value, float):
         if not math.isfinite(value):
             raise ValueError(f"{path} contains a non-finite float")
-        return
-    if isinstance(value, list):
-        for index, item in enumerate(value):
-            _validate_json_value(item, f"{path}[{index}]")
         return
     if isinstance(value, dict):
         for key, item in value.items():
@@ -50,43 +48,43 @@ def _validate_json_value(value, path):
                 raise TypeError(f"{path} keys must be strings")
             _validate_json_value(item, f"{path}.{key}")
         return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _validate_json_value(item, f"{path}[{index}]")
+        return
     raise TypeError(f"{path} contains unsupported JSON value type: {type(value).__name__}")
+
+
+def _validate_entry(info):
+    """Validate and unpack one log entry."""
+    # State and Details follow one shared record format across project modules.
+    if not isinstance(info, dict):
+        raise TypeError("Each log entry must be a JSON object")
+
+    state = info.get("State", "UNKNOWN")
+    if not isinstance(state, str) or not state.strip():
+        raise ValueError("'State' must be a nonempty string")
+
+    if "Timestamp" in info:
+        timestamp = info["Timestamp"]
+        if not isinstance(timestamp, str) or not timestamp.strip():
+            raise ValueError("'Timestamp' must be a nonempty ISO 8601 string")
+        _validate_timestamp(timestamp)
+    else:
+        timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+    details = info.get("Details", {})
+    if not isinstance(details, dict):
+        raise TypeError("'Details' must be a JSON object")
+    _validate_json_value(details, "Details")
+    return state, timestamp, details
 
 
 class UniversalLog:
     """Validate one log entry and send it to the shared Universal Log logger."""
 
     def __init__(self, info, print_to_terminal=False):
-        # The public input format is a dictionary because JSON objects are
-        # represented as dictionaries in Python.
-        if not isinstance(info, dict):
-            raise TypeError("Each log entry must be a JSON object")
-
-        # Use a caller-provided timestamp when present; otherwise stamp the
-        # entry with the current UTC time in ISO 8601 format.
-        if "State" in info:
-            state = info["State"]
-            if not isinstance(state, str) or not state.strip():
-                raise ValueError("'State' must be a nonempty string")
-        else:
-            state = "UNKNOWN"
-
-        if "Timestamp" in info:
-            timestamp = info["Timestamp"]
-            if not isinstance(timestamp, str) or not timestamp.strip():
-                raise ValueError("'Timestamp' must be a nonempty ISO 8601 string")
-            _validate_timestamp(timestamp)
-        else:
-            timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
-
-        # Details must also be a dictionary so they can be serialized safely
-        # as a JSON object.
-        details = info.get("Details", {})
-        if not isinstance(details, dict):
-            raise TypeError("'Details' must be a JSON object")
-        _validate_json_value(details, "Details")
-
-        # Use compact JSON separators so the log remains a short, single line.
+        state, timestamp, details = _validate_entry(info)
         details_json = json.dumps(details, separators=(",", ":"), allow_nan=False)
         message = f"[{timestamp}] {state}: {details_json}"
 
