@@ -44,3 +44,31 @@ def test_camera_is_closed_on_every_exit(monkeypatch, failure):
     assert cameras[0]._source is None
     assert cameras[0].frame is None
     assert cameras[0].gray_frame is None
+
+
+def test_cv_records_reach_sink_without_mutating_returned_evidence():
+    from copy import deepcopy
+    received = []
+
+    def sink(record):
+        received.append(deepcopy(record))
+        record["Details"].clear()
+
+    result = run_loop.run_world(1000, cv_logger=sink)
+    records = result["cv_records"]
+    assert records == received
+    events = [record["Details"]["event"] for record in records]
+    assert events[0] == "camera_started"
+    assert events[-1] == "camera_stopped"
+    observations = [r["Details"] for r in records if r["Details"]["event"] == "observation"]
+    assert len(observations) == 10
+    assert [r["timestamp_ns"] for r in observations] == list(range(0, 1_000_000_000, 100_000_000))
+    assert all(r["State"] in {s.value for s in run_loop.State} for r in records)
+
+
+def test_cv_records_are_isolated_between_runs():
+    first = run_loop.run_world(500)["cv_records"]
+    second = run_loop.run_world(500)["cv_records"]
+    assert first == second
+    first[0]["Details"].clear()
+    assert second[0]["Details"]

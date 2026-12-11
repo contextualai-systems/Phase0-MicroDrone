@@ -210,7 +210,7 @@ def send_command(motion, clock, active, state, reason, wanted, assessment, check
 # The bird then comes from that file as it is; without it, the bird comes from the scenario's bird events.
 def run_world(duration_ms: int, real_time: bool = False, log_transitions: bool = False,
               scenario: list = DEMO_SCENARIO, viewPosition: bool = False, camera_fixture: str | None = None, motion_logger=None,
-              safety_logger=None):
+              safety_logger=None, cv_logger=None):
     world = init_world()
     currState = State.IDLE
     clock = SimulationClock()
@@ -237,10 +237,16 @@ def run_world(duration_ms: int, real_time: bool = False, log_transitions: bool =
     operator_abort_unacknowledged = False  # an operator stop that hasn't been acknowledged yet (contract section 7)
     records = []
 
+    def record_cv(entry):
+        # Keep returned evidence independent of a caller-owned sink's mutations.
+        records.append(copy.deepcopy(entry))
+        if cv_logger is not None:
+            cv_logger(copy.deepcopy(entry))
+
     # build the camera for the drone
     cv = ComputerVision(
         timestamp_mapper=lambda source_ns: source_ns,  # Explicit shared origin.
-        log_sink=records.append,
+        log_sink=record_cv,
     )
 
     try:
@@ -459,6 +465,7 @@ def run_world(duration_ms: int, real_time: bool = False, log_transitions: bool =
         "commands": commands,        # (time_ms, kind, accepted, reason) for each new command sent to Motion
         "vehicle": vehicle,          # Motion's feedback after the last tick: pose, armed, airborne, grounded, ...
         "statuses": statuses,        # every tick's MissionStatus, for debugging and testing
+        "cv_records": records,    # source-timestamped observations and camera lifecycle events
         "safety_events": safety_events,  # every tick's SafetyEvent: Safety's answer and the orders it checked
     }
 
@@ -473,9 +480,10 @@ if __name__ == "__main__":
     log_transitions = not args.no_log
     motion_logger = None if args.no_log else UniversalLogSink()
     safety_logger = None if args.no_log else UniversalLogSink()
+    cv_logger = None if args.no_log else UniversalLog
     scenario, duration_ms = DEMOS[args.demo]
     result = run_world(duration_ms, True, log_transitions, scenario, False, motion_logger=motion_logger,
-                       safety_logger=safety_logger)
+                       safety_logger=safety_logger, cv_logger=cv_logger)
     for currentTimeMs, currState, newState, reason in result["transitions"]:
         print(f"({currentTimeMs}ms) {currState.value} -> {newState.value}: Reason: {reason}")
 
