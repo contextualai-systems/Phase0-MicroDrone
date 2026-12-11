@@ -11,6 +11,8 @@ on:
       - 'tests/__init__.py'
       - 'INTEGRATION_README.md'
       - 'motion_engine/**'
+      - 'navigation/**'
+      - 'tests/test_navigation.py'
       - 'safety_layer/**'
       - 'docking/**'
       - 'state_machine/**'
@@ -26,6 +28,8 @@ on:
       - 'tests/__init__.py'
       - 'INTEGRATION_README.md'
       - 'motion_engine/**'
+      - 'navigation/**'
+      - 'tests/test_navigation.py'
       - 'safety_layer/**'
       - 'docking/**'
       - 'state_machine/**'
@@ -41,7 +45,7 @@ concurrency:
 
 jobs:
   tests:
-    name: Motion tests (Python ${{ matrix.python-version }})
+    name: Motion and Navigation tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -70,6 +74,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -B -m pytest motion_engine/tests -v
 
-      - name: Navigation targets and routes
+      - name: Navigation suite
         if: ${{ !cancelled() }}
         run: python -B -m pytest tests/test_navigation.py -v

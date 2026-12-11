@@ -37,7 +37,7 @@ Phase0-MicroDrone/
 ├── docking/                # Docking state and controller
 ├── docs/                   # Engineering packet and archived READMEs
 ├── motion_engine/          # Motion contract, stub, and synthetic data
-├── navigation/             # Tracking targets and waypoint geometry
+├── navigation/             # Navigation: tracking standoff and route helpers
 ├── safety_layer/           # Safety policy and command checks
 ├── simulation/             # Simulation workstream documentation
 ├── state_machine/          # Mission transitions and scripted demo

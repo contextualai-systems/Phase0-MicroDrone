@@ -15,36 +15,11 @@ branch. A feature-branch push alone does not trigger a run.
 | Universal Log CI | Shared logger output, serialization, and Motion/CV logging interoperability |
 | Docking CI | Alignment, phases, replay, hazard cancellation, and Safety policy/command checks |
 
-Navigation runs as a separately named step in Motion CI because its tests exercise
-Navigation geometry and Motion execution together. Every current `test_*.py`
-under `tests/`, `motion_engine/tests/`, and `state_machine/tests/` is invoked by at
-least one workflow. Simulation, Hardware, and Electronics have no corresponding
-Python test suites. These workflows do not install PX4, ROS, Gazebo, or external
-submodules.
-
-## Trigger dependencies and test boundaries
-
-Both pull-request and main-branch push filters cover the same paths:
-
-| Workflow | Local source dependencies covered by filters |
-| --- | --- |
-| CV | CV, shared logging, state machine, Safety (the state enum imports Safety configuration) |
-| Motion | Motion, Navigation, CV, Safety, Docking, state machine, shared logging |
-| State Machine | State machine, Motion, Navigation, CV, Safety, Docking, shared logging |
-| Safety | Safety, Motion, Navigation, CV, Docking, state machine, shared logging |
-| Docking | Docking, Motion, Navigation, Safety, state machine, CV, shared logging |
-| Universal Log | Shared logging, Motion, Navigation, Safety, CV's logging adapter, mission-state enum |
-
-Each filter also covers its executed test files, workflow configuration, and
-installed dependency manifests. `cv/**` includes `cv/requirements.txt` for jobs
-that install it. Navigation is a transitive dependency through Motion, even in
-suites that do not directly import Navigation.
-
-These are module-owned suites, not exclusively unit tests: Motion includes
-coordinator integration, Safety and Docking exercise `run_world()`, and logging
-checks adapters against the real logger. Some checks intentionally overlap.
-Synthetic system demos exercise the local kinematic runtime, not PX4/Gazebo.
-A green scoped run does not mean every repository test executed.
+Simulation currently contains documentation and placeholders, with no runnable
+module tests. Hardware and Electronics also have no Python test
+suites. Add CI jobs for those modules when they have a meaningful runnable check.
+These workflows do not install PX4, ROS, Gazebo, or external submodules, and do
+not change mission behavior or deploy anything.
 
 ## Dependencies and local reproduction
 
@@ -72,11 +47,9 @@ python -m pip install -r requirements-ci.txt -r cv/requirements.txt
 python -B -m unittest discover -s tests -p 'test_computer_vision.py' -v
 python -B -m unittest discover -s tests -p 'test_cv*.py' -v
 
-# Navigation (named step in Motion CI)
-python -B -m pytest tests/test_navigation.py -v
-
-# Motion
+# Motion and Navigation
 python -B -m pytest motion_engine/tests -v
+python -B -m pytest tests/test_navigation.py -v
 
 # State Machine
 python -B -m pytest state_machine/tests motion_engine/tests/test_state_machine_alignment.py -v
