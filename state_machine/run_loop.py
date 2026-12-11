@@ -243,214 +243,216 @@ def run_world(duration_ms: int, real_time: bool = False, log_transitions: bool =
         log_sink=records.append,
     )
 
-    if camera_fixture is not None:
-        cv.start_camera(camera_fixture, camera_id="front")
-    else:
-        fixture = build_temp_fixture(scenario, duration_ms)
-        cv.start_camera(scenario=fixture, camera_id="front")
-
-    for tick in range(duration_ms // TICK_MS):
-        current_time_ms = tick * TICK_MS
-
-        # 1. Update what changes in the world at the specified time
-        # Operator events aren't world facts: {"operator": {"abort": True}} is a one-tick stop button
-        # press, and {"operator": {"acknowledge": True}} is the OK that allows a new takeoff
-        operator_abort = False
-        for event_time_ms, observation in scenario:
-            if current_time_ms == event_time_ms:
-                for section, values in observation.items():
-                    if section == "operator":
-                        if values.get("abort") is True:
-                            operator_abort = True
-                            operator_abort_unacknowledged = True
-                        if values.get("acknowledge") is True:
-                            operator_abort_unacknowledged = False
-                        continue
-                    world[section].update(values)
-
-        # 2. Run the state machine each tick using a snapshot of current situation
-        snapshot = copy.deepcopy(world)
-        snapshot["timestamp_ns"] = clock.timestamp_ns
-        now_ns = clock.timestamp_ns
-
-        # sets timestamps for each section to get ready for the Safety and Docking checks
-        for section in ["battery", "bird", "dock", "environment"]:
-            if section in snapshot:
-                snapshot[section]["timestamp_ns"] = now_ns
-
-        snapshot["vehicle"] = vehicle.to_dict()
-        snapshot["context"] = {
-            "flight_active": vehicle.airborne or vehicle.armed,
-            "return_started_ns": return_started,  # for Safety's 60 s return deadline
-            "launch_phase": current_launch_phase(launching, vehicle),  # so step() waits for the climb
-            "pending_command_failure": command_failure,  # Safety aborts after a rejected command (contract section 6)
-            "launch_started_ns": launch_started,  # for Safety's 10 s launch timeout
-            "operator_abort": operator_abort,  # True only on the tick the operator pressed stop; Safety aborts
-            "operator_abort_unacknowledged": operator_abort_unacknowledged,  # Safety blocks launch and tracking
-        }
-
-
-        # start cv
-        cv.set_log_context(state=currState.value)  # Use the actual mission State.value.
-        try:
-            observation = cv.read_due(now_ns)
-        except StopIteration:
-            break
-        if observation is not None:
-            bird = observation.to_bird_snapshot()
-        else: 
-            bird = BIRD_UNAVAILABLE.copy()
-
-        snapshot["bird"] = bird.copy()
-
-
-        cv_usable = False
-        if bird["valid"] and bird["timestamp_ns"] is not None and now_ns - bird["timestamp_ns"] <= MAX_OBSERVATION_AGE_S * NS_PER_S:
-            cv_usable = True
-        # remember when the bird went missing
-        if bird["valid"] and bird["detected"]:
-            bird_absent = None
-        elif bird["valid"] and not bird["detected"]:
-            if (bird_absent is None):
-                bird_absent = bird["timestamp_ns"]
-
-
-        snapshot["environment"]["camera_ok"] = snapshot["environment"]["camera_ok"] and cv_usable
-        assessment = assess(snapshot, now_ns)
-        snapshot["safety"] = dataclasses.asdict(assessment)
-        
-        # docking
-        dockInputs = DockingInput(
-            mission_state=currState.value,
-            flight_active=snapshot["context"]["flight_active"],
-            vehicle=vehicle,
-            pad=PadObservation(PAD, now_ns),
-            safety=assessment,
-            # How far the pad is from the drone (pad minus drone). Synthetic, so it comes from the true poses
-            alignment_valid=snapshot["dock"]["alignment_valid"],
-            alignment_timestamp_ns=snapshot["dock"]["timestamp_ns"],
-            x_error_m=PAD.x - vehicle.pose.x,
-            y_error_m=PAD.y - vehicle.pose.y,
-            yaw_error_deg=PAD.yaw_deg - vehicle.pose.yaw_deg,
-            cart_moving=snapshot["environment"]["cart_moving"],
-            environment_valid=snapshot["environment"]["valid"],
-            environment_timestamp_ns=snapshot["environment"]["timestamp_ns"],
-            bird_detected=snapshot["bird"]["detected"],
-            bird_valid=snapshot["bird"]["valid"],
-            bird_timestamp_ns=snapshot["bird"]["timestamp_ns"],
-            bird_absent_since_ns=bird_absent,
-            hover_started_ns=hover_started, 
-        )
-        dockUpdate = docking.update(dockInputs, now_ns)
-        snapshot["docking"] = dockUpdate.to_dict()
-
-
-        newState, reason = step(currState, snapshot)
-        if motion_logger is not None:
-            motion.set_log_context(state=newState.value)
-        if newState != currState:
-            state_entered = now_ns
-
-        # The return latch starts on the first DOCKING_INIT and keeps that time through aborts and
-        # retries, so they can't restart the deadline. It clears once the drone is back in IDLE
-        # (INTEGRATION_README.md sections 6 and 7)
-        if newState == State.DOCKING_INIT and return_started is None:
-            return_started = now_ns
-            return_reason = dockUpdate.reasons[0] if dockUpdate.reasons else reason
-        elif newState == State.IDLE:
-            return_started = None
-            return_reason = None
-
-        safety_checks = []  # every order Safety checked this tick, for its log entry
-
-        # When the drone launches (IDLE -> HOVERING), arm and take off once
-        if currState == State.IDLE and newState == State.HOVERING:
-            launches += 1
-            launching = True
-            launch_started = now_ns
-            for ack in launch_drone(motion, clock, newState, reason, launches, assessment, safety_checks):
-                commands.append((current_time_ms, ack.kind, ack.accepted, ack.reason))
-            vehicle = motion.feedback(clock.timestamp_ns)  # so the takeoff shows as the active command
-        elif newState != State.HOVERING:
-            launching = False  # leaving HOVERING ends the launch, even if the climb hadn't finished
-            launch_started = None  # and cancels its timeout, so it can't abort a later return
-
-        # Send (or renew) the command this state wants, before Motion moves this tick
-        ack = send_command(motion, clock, active, newState, reason, wanted_command(newState, vehicle, dockUpdate.proposed_target), assessment, safety_checks)
-        if ack is not None and ack.command_id != last_command_id:
-            commands.append((current_time_ms, ack.kind, ack.accepted, ack.reason))
-            last_command_id = ack.command_id
-        command_failure = None if ack is None or ack.accepted else ack.reason  # Safety reads it next tick
-
-        # Safety's record of this tick: what it allowed, why, and every order it replaced
-        # (INTEGRATION_README.md section 10). Logged when the answer changes or an order is replaced.
-        safety_event = SafetyEvent.from_checks(assessment, safety_checks)
-        safety_events.append(safety_event)
-        if safety_logger is not None and safety_event.worth_logging(last_logged_safety):
-            safety_logger.log("safety", "safety_event", fields=safety_event.to_dict(),
-                              state=newState.value, t=clock())
-            last_logged_safety = safety_event
-
-        # Every tick: move the simulated drone, then read where it is
-        motion.step(TICK_MS / 1000, now_ns=clock.timestamp_ns)
-        vehicle = motion.feedback(clock.timestamp_ns)
-
-        # Ordinary hover time: starts on the tick the mission is in HOVERING with the launch climb
-        # finished, and clears in any other state. Updated after step() so this tick's MissionStatus
-        # matches its state; Docking reads it on the next tick.
-        if newState == State.HOVERING and not still_climbing(vehicle):
-            if hover_started is None:
-                hover_started = now_ns
+    try:
+        if camera_fixture is not None:
+            cv.start_camera(camera_fixture, camera_id="front")
         else:
-            hover_started = None
+            fixture = build_temp_fixture(scenario, duration_ms)
+            cv.start_camera(scenario=fixture, camera_id="front")
 
-        statuses.append(
-                    MissionStatus(
-                        timestamp_ns=clock.timestamp_ns,
-                        tick=tick,
-                        previous_state=currState,
-                        state=newState,
-                        reason=reason,
-                        state_entered_ns=state_entered,
-                        launch_phase=current_launch_phase(launching, vehicle),
-                        flight_active=vehicle.airborne or vehicle.armed,
-                        bird_absent_since_ns=bird_absent,
-                        hover_started_ns=hover_started,
-                        return_started_ns=return_started,
-                        return_reason=return_reason,
-                        pending_command_failure=command_failure,
-                        outcome=run_outcome(newState) if tick == duration_ms // TICK_MS - 1 else None,  # only on the last tick
-                    ))
+        for tick in range(duration_ms // TICK_MS):
+            current_time_ms = tick * TICK_MS
 
-        clock.advance(TICK_MS/1000)
-        if (viewPosition):
-            print(current_time_ms, "z =", vehicle.pose.z, "airborne =", vehicle.airborne)
+            # 1. Update what changes in the world at the specified time
+            # Operator events aren't world facts: {"operator": {"abort": True}} is a one-tick stop button
+            # press, and {"operator": {"acknowledge": True}} is the OK that allows a new takeoff
+            operator_abort = False
+            for event_time_ms, observation in scenario:
+                if current_time_ms == event_time_ms:
+                    for section, values in observation.items():
+                        if section == "operator":
+                            if values.get("abort") is True:
+                                operator_abort = True
+                                operator_abort_unacknowledged = True
+                            if values.get("acknowledge") is True:
+                                operator_abort_unacknowledged = False
+                            continue
+                        world[section].update(values)
 
-        # 3. Only log real transitions
-        if newState != currState:
-            if log_transitions:
-                UniversalLog({
-                                "State": newState.value,
-                                "Details": {
-                                    "module": "state_machine",
-                                    "timestamp": current_time_ms,
-                                    "reason": reason,
-                                    "from": currState.value,
-                                    "to": newState.value
-                                }
-                            }, True)
-            transitions.append((current_time_ms, currState, newState, reason))
-            currState = newState
+            # 2. Run the state machine each tick using a snapshot of current situation
+            snapshot = copy.deepcopy(world)
+            snapshot["timestamp_ns"] = clock.timestamp_ns
+            now_ns = clock.timestamp_ns
+
+            # sets timestamps for each section to get ready for the Safety and Docking checks
+            for section in ["battery", "bird", "dock", "environment"]:
+                if section in snapshot:
+                    snapshot[section]["timestamp_ns"] = now_ns
+
+            snapshot["vehicle"] = vehicle.to_dict()
+            snapshot["context"] = {
+                "flight_active": vehicle.airborne or vehicle.armed,
+                "return_started_ns": return_started,  # for Safety's 60 s return deadline
+                "launch_phase": current_launch_phase(launching, vehicle),  # so step() waits for the climb
+                "pending_command_failure": command_failure,  # Safety aborts after a rejected command (contract section 6)
+                "launch_started_ns": launch_started,  # for Safety's 10 s launch timeout
+                "operator_abort": operator_abort,  # True only on the tick the operator pressed stop; Safety aborts
+                "operator_abort_unacknowledged": operator_abort_unacknowledged,  # Safety blocks launch and tracking
+            }
+
+
+            # start cv
+            cv.set_log_context(state=currState.value)  # Use the actual mission State.value.
+            try:
+                observation = cv.read_due(now_ns)
+            except StopIteration:
+                break
+            if observation is not None:
+                bird = observation.to_bird_snapshot()
+            else: 
+                bird = BIRD_UNAVAILABLE.copy()
+
+            snapshot["bird"] = bird.copy()
+
+
+            cv_usable = False
+            if bird["valid"] and bird["timestamp_ns"] is not None and now_ns - bird["timestamp_ns"] <= MAX_OBSERVATION_AGE_S * NS_PER_S:
+                cv_usable = True
+            # remember when the bird went missing
+            if bird["valid"] and bird["detected"]:
+                bird_absent = None
+            elif bird["valid"] and not bird["detected"]:
+                if (bird_absent is None):
+                    bird_absent = bird["timestamp_ns"]
+
+
+            snapshot["environment"]["camera_ok"] = snapshot["environment"]["camera_ok"] and cv_usable
+            assessment = assess(snapshot, now_ns)
+            snapshot["safety"] = dataclasses.asdict(assessment)
+        
+            # docking
+            dockInputs = DockingInput(
+                mission_state=currState.value,
+                flight_active=snapshot["context"]["flight_active"],
+                vehicle=vehicle,
+                pad=PadObservation(PAD, now_ns),
+                safety=assessment,
+                # How far the pad is from the drone (pad minus drone). Synthetic, so it comes from the true poses
+                alignment_valid=snapshot["dock"]["alignment_valid"],
+                alignment_timestamp_ns=snapshot["dock"]["timestamp_ns"],
+                x_error_m=PAD.x - vehicle.pose.x,
+                y_error_m=PAD.y - vehicle.pose.y,
+                yaw_error_deg=PAD.yaw_deg - vehicle.pose.yaw_deg,
+                cart_moving=snapshot["environment"]["cart_moving"],
+                environment_valid=snapshot["environment"]["valid"],
+                environment_timestamp_ns=snapshot["environment"]["timestamp_ns"],
+                bird_detected=snapshot["bird"]["detected"],
+                bird_valid=snapshot["bird"]["valid"],
+                bird_timestamp_ns=snapshot["bird"]["timestamp_ns"],
+                bird_absent_since_ns=bird_absent,
+                hover_started_ns=hover_started, 
+            )
+            dockUpdate = docking.update(dockInputs, now_ns)
+            snapshot["docking"] = dockUpdate.to_dict()
+
+
+            newState, reason = step(currState, snapshot)
+            if motion_logger is not None:
+                motion.set_log_context(state=newState.value)
+            if newState != currState:
+                state_entered = now_ns
+
+            # The return latch starts on the first DOCKING_INIT and keeps that time through aborts and
+            # retries, so they can't restart the deadline. It clears once the drone is back in IDLE
+            # (INTEGRATION_README.md sections 6 and 7)
+            if newState == State.DOCKING_INIT and return_started is None:
+                return_started = now_ns
+                return_reason = dockUpdate.reasons[0] if dockUpdate.reasons else reason
+            elif newState == State.IDLE:
+                return_started = None
+                return_reason = None
+
+            safety_checks = []  # every order Safety checked this tick, for its log entry
+
+            # When the drone launches (IDLE -> HOVERING), arm and take off once
+            if currState == State.IDLE and newState == State.HOVERING:
+                launches += 1
+                launching = True
+                launch_started = now_ns
+                for ack in launch_drone(motion, clock, newState, reason, launches, assessment, safety_checks):
+                    commands.append((current_time_ms, ack.kind, ack.accepted, ack.reason))
+                vehicle = motion.feedback(clock.timestamp_ns)  # so the takeoff shows as the active command
+            elif newState != State.HOVERING:
+                launching = False  # leaving HOVERING ends the launch, even if the climb hadn't finished
+                launch_started = None  # and cancels its timeout, so it can't abort a later return
+
+            # Send (or renew) the command this state wants, before Motion moves this tick
+            ack = send_command(motion, clock, active, newState, reason, wanted_command(newState, vehicle, dockUpdate.proposed_target), assessment, safety_checks)
+            if ack is not None and ack.command_id != last_command_id:
+                commands.append((current_time_ms, ack.kind, ack.accepted, ack.reason))
+                last_command_id = ack.command_id
+            command_failure = None if ack is None or ack.accepted else ack.reason  # Safety reads it next tick
+
+            # Safety's record of this tick: what it allowed, why, and every order it replaced
+            # (INTEGRATION_README.md section 10). Logged when the answer changes or an order is replaced.
+            safety_event = SafetyEvent.from_checks(assessment, safety_checks)
+            safety_events.append(safety_event)
+            if safety_logger is not None and safety_event.worth_logging(last_logged_safety):
+                safety_logger.log("safety", "safety_event", fields=safety_event.to_dict(),
+                                  state=newState.value, t=clock())
+                last_logged_safety = safety_event
+
+            # Every tick: move the simulated drone, then read where it is
+            motion.step(TICK_MS / 1000, now_ns=clock.timestamp_ns)
+            vehicle = motion.feedback(clock.timestamp_ns)
+
+            # Ordinary hover time: starts on the tick the mission is in HOVERING with the launch climb
+            # finished, and clears in any other state. Updated after step() so this tick's MissionStatus
+            # matches its state; Docking reads it on the next tick.
+            if newState == State.HOVERING and not still_climbing(vehicle):
+                if hover_started is None:
+                    hover_started = now_ns
+            else:
+                hover_started = None
+
+            statuses.append(
+                        MissionStatus(
+                            timestamp_ns=clock.timestamp_ns,
+                            tick=tick,
+                            previous_state=currState,
+                            state=newState,
+                            reason=reason,
+                            state_entered_ns=state_entered,
+                            launch_phase=current_launch_phase(launching, vehicle),
+                            flight_active=vehicle.airborne or vehicle.armed,
+                            bird_absent_since_ns=bird_absent,
+                            hover_started_ns=hover_started,
+                            return_started_ns=return_started,
+                            return_reason=return_reason,
+                            pending_command_failure=command_failure,
+                            outcome=run_outcome(newState) if tick == duration_ms // TICK_MS - 1 else None,  # only on the last tick
+                        ))
+
+            clock.advance(TICK_MS/1000)
+            if (viewPosition):
+                print(current_time_ms, "z =", vehicle.pose.z, "airborne =", vehicle.airborne)
+
+            # 3. Only log real transitions
+            if newState != currState:
+                if log_transitions:
+                    UniversalLog({
+                                    "State": newState.value,
+                                    "Details": {
+                                        "module": "state_machine",
+                                        "timestamp": current_time_ms,
+                                        "reason": reason,
+                                        "from": currState.value,
+                                        "to": newState.value
+                                    }
+                                }, True)
+                transitions.append((current_time_ms, currState, newState, reason))
+                currState = newState
             
-        if real_time:
-            time.sleep(TICK_MS / 1000)  # Sleep for the duration of one tick in seconds
+            if real_time:
+                time.sleep(TICK_MS / 1000)  # Sleep for the duration of one tick in seconds
 
-    # A CV fixture that runs out ends the run before duration_ms, so the last tick
-    # that ran didn't get the outcome. Give it the outcome now.
-    if statuses and statuses[-1].outcome is None:
-        statuses[-1] = dataclasses.replace(statuses[-1], outcome=run_outcome(statuses[-1].state))
+        # A CV fixture that runs out ends the run before duration_ms, so the last tick
+        # that ran didn't get the outcome. Give it the outcome now.
+        if statuses and statuses[-1].outcome is None:
+            statuses[-1] = dataclasses.replace(statuses[-1], outcome=run_outcome(statuses[-1].state))
 
-    cv.stop_camera()
+    finally:
+        cv.stop_camera()
 
     return {
         "transitions": transitions,  # (time_ms, from_state, to_state, reason) for each state change

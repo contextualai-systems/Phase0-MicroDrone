@@ -1,4 +1,4 @@
-# State Machine — Phase 0
+# State Machine â€” Phase 0
 
 [Phase 0 scope: Start Here](../START_HERE.md)
 
@@ -16,15 +16,15 @@ Phase 0 is purely synthetic: all inputs are generated values, not sensor or simu
 | `TRACKING` | Air | Airborne and following a detected bird | None yet (Navigation utilities exist; coordinator target wiring is pending) |
 | `HOVERING` | Launching from the dock, or air | Launching (arming and climbing), or airborne and holding position (bird lost, temporarily unsafe, or waiting to dock) | `ARM` + `TAKEOFF` once when coming from `IDLE`; `HOVER` once the climb has finished |
 | `DOCKING_INIT` | Air | Docking requested; checking that the dock can be approached | `HOVER` while waiting for approach permission |
-| `DOCKING_APPROACH` | Air → landing on the dock | Moving toward and descending onto the dock | Docking's proposed command: `GOTO_DOCK_APPROACH` (approaching and aligning), `HOVER` (searching for the pad), `DESCEND_TO_DOCK`. `HOVER` when Docking proposes nothing |
+| `DOCKING_APPROACH` | Air â†’ landing on the dock | Moving toward and descending onto the dock | Docking's proposed command: `GOTO_DOCK_APPROACH` (approaching and aligning), `HOVER` (searching for the pad), `DESCEND_TO_DOCK`. `HOVER` when Docking proposes nothing |
 | `DOCKED` | On the dock | Landed on the dock | `DISARM`, once the drone is on the ground |
 | `ABORT` | Air | Current action cancelled; deciding whether to recover or land | `STOP` (hold in place) |
-| `EMERGENCY_LAND` | Air → landing where it is | Synthetic only. Land immediately at the current position | `EMERGENCY_LAND`, once |
+| `EMERGENCY_LAND` | Air â†’ landing where it is | Synthetic only. Land immediately at the current position | `EMERGENCY_LAND`, once |
 
-These names are part of the Phase 0 → Phase 1 interface contract and must not change without team agreement.
+These names are part of the Phase 0 â†’ Phase 1 interface contract and must not change without team agreement.
 
 - `IDLE` and `DOCKED` are both on the dock. `DOCKED` means just landed with the battery not yet recovered; it becomes `IDLE` once the battery has recovered and Motion's feedback shows the drone disarmed and grounded at the pad.
-- There is no separate takeoff state: `HOVERING` includes the launch ([integration contract](../INTEGRATION_README.md) section 2). A launch goes `IDLE → HOVERING → TRACKING`, and `TRACKING` waits until the launch climb has finished ([integration contract](../INTEGRATION_README.md) section 7). `run_loop.py` passes the launch progress to `step()` as `context.launch_phase` (see "MissionStatus").
+- There is no separate takeoff state: `HOVERING` includes the launch ([integration contract](../INTEGRATION_README.md) section 2). A launch goes `IDLE â†’ HOVERING â†’ TRACKING`, and `TRACKING` waits until the launch climb has finished ([integration contract](../INTEGRATION_README.md) section 7). `run_loop.py` passes the launch progress to `step()` as `context.launch_phase` (see "MissionStatus").
 - In Phase 0, "the dock" is a stationary pad in simulation. The golf-cart dock is the long-term product (see [Start Here](../START_HERE.md)).
 - The Motion command for each state is chosen by `wanted_command()` in `run_loop.py`. This table describes the current mapping; pending target integration is marked explicitly. Command names are Motion's `MotionCommandType` ([`motion_engine/contracts.py`](../motion_engine/contracts.py)). The state machine only chooses the state; the loop issues the command.
 
@@ -79,7 +79,7 @@ What `step()` receives on one tick of the `full_cycle` demo (5000 ms: low batter
 | `safety` | Safety's `assess()`, worked out from the sections above |
 | `docking` | Docking's controller (`DockingUpdate.to_dict()`). Its `reasons` are why it wants to return; its `reason` is why its phase changed |
 
-`step()` reads `bird`, `safety` and `docking`, `context.launch_phase` for `HOVERING → TRACKING`, plus `vehicle`, `dock.pad_pose` and `timestamp_ns` for `DOCKED → IDLE`. The other sections are what Safety and Docking need to decide.
+`step()` reads `bird`, `safety` and `docking`, `context.launch_phase` for `HOVERING â†’ TRACKING`, plus `vehicle`, `dock.pad_pose` and `timestamp_ns` for `DOCKED â†’ IDLE`. The other sections are what Safety and Docking need to decide.
 
 ## Docking triggers
 
@@ -123,7 +123,7 @@ Rules are checked in priority order and the first match wins:
 
 The cart-motion rule in the [main README](../README.md) applies: the drone never lands on a moving cart. While the cart is moving, docking waits in a safe state.
 
-Docking rules follow the [integration contract](../INTEGRATION_README.md) (sections 6–8):
+Docking rules follow the [integration contract](../INTEGRATION_README.md) (sections 6â€“8):
 
 - Safety decides whether the approach and descent are permitted. People nearby or a moving cart block both; the drone holds in `DOCKING_INIT` until the approach is permitted.
 - Docking's local `phase` (`idle`, `approach`, `search`, `align`, `descend`, `complete`, `abort`; see [`docking/states/docking_state.py`](../docking/states/docking_state.py)) only runs while the mission is in `DOCKING_APPROACH`.
@@ -173,7 +173,7 @@ Safety fails closed: a missing section, or one older than 0.5 s, counts as not p
 
 `context.pending_command_failure` is Motion's reason when it rejected the previous tick's command, or null. Safety turns it into an abort (`command_rejected`), and the mission goes to `ABORT` and recovers from there (contract sections 4 and 6). It clears on the next tick Motion accepts a command, or when no new command is sent.
 
-`context.launch_started_ns` is for Safety's 10 s launch timeout (same sections). It is set when the drone launches and cleared when the mission leaves `HOVERING`. Safety only counts it while `launch_phase` is `climbing`, so a finished climb, or an old launch, can never abort a later return. If the climb hasn't finished after 10 s, Safety calls an abort and the mission goes `HOVERING → ABORT → DOCKING_INIT`.
+`context.launch_started_ns` is for Safety's 10 s launch timeout (same sections). It is set when the drone launches and cleared when the mission leaves `HOVERING`. Safety only counts it while `launch_phase` is `climbing`, so a finished climb, or an old launch, can never abort a later return. If the climb hasn't finished after 10 s, Safety calls an abort and the mission goes `HOVERING â†’ ABORT â†’ DOCKING_INIT`.
 
 Every command then passes through `check_for_motion()` ([`motion_engine/safety_adapter.py`](../motion_engine/safety_adapter.py)) before it reaches Motion. If Safety does not permit it, Safety sends a replacement instead: `HOVER`, `LAND` if holding is not permitted either, or `EMERGENCY_LAND` during an emergency. On the ground the replacement is `DISARM`. A replacement's command id ends in `-safety`.
 
@@ -214,7 +214,7 @@ Not connected yet:
 
 Docking asks to return 3 s after the bird is lost, after 10 s of ordinary hovering, or straight away for a Safety restriction such as low battery or a moving cart. While the mission is in `DOCKING_APPROACH`, it flies the approach, searches for and aligns with the pad, descends, and confirms the landing from Motion's feedback. `run_loop.py` sends Docking's proposed command in that state, after Safety's check. Docking proposes nothing on the tick the mission enters `DOCKING_APPROACH` (it was told the state before `step()`), after landing, and after a failure; the loop holds with `HOVER` then.
 
-Leaving `DOCKING_APPROACH` resets Docking, so `ABORT → DOCKING_INIT → DOCKING_APPROACH` starts a fresh attempt.
+Leaving `DOCKING_APPROACH` resets Docking, so `ABORT â†’ DOCKING_INIT â†’ DOCKING_APPROACH` starts a fresh attempt.
 
 The return latch: `return_started` is set on the first `DOCKING_INIT` and keeps that time through aborts and retries, so a retry cannot restart the 60 s return deadline. It clears when the mission returns to `IDLE`. The loop passes it to Safety as `context.return_started_ns`.
 
@@ -224,7 +224,7 @@ The return latch: `return_started` is set on the first `DOCKING_INIT` and keeps 
 
 Each tick, after `step()`:
 
-1. On `IDLE → HOVERING`, `launch_drone()` sends `ARM` and `TAKEOFF` once.
+1. On `IDLE â†’ HOVERING`, `launch_drone()` sends `ARM` and `TAKEOFF` once.
 2. `wanted_command(state, vehicle, proposal)` picks the command for the current state (the last column of the States table), using Motion's feedback from the previous tick and, in `DOCKING_APPROACH`, Docking's proposed command.
 3. `send_command()` sends it, after Safety's command check:
    - `HOVER`, `STOP`, `GOTO_DOCK_APPROACH` and `DESCEND_TO_DOCK` are valid for 0.2 s and are renewed every tick with the same command id. A different command gets a new id.
@@ -289,7 +289,7 @@ Give every module, the log and the tests the mission's status in one defined for
 
 Every status follows these rules in all seven demos; `test_each_tick_has_a_mission_status` checks them on every tick. The class itself does not check them.
 
-- `timestamp_ns` equals `tick` × 100 ms.
+- `timestamp_ns` equals `tick` Ã— 100 ms.
 - `previous_state` equals the previous tick's `state` (`IDLE` on tick 0).
 - `reason` is set exactly when `state` differs from `previous_state`.
 - `state_entered_ns` is no later than `timestamp_ns`, and equals it on a tick where the state changed.
@@ -384,8 +384,14 @@ The tests call `run_world()` without real-time pacing or logging, so they finish
 
 - `transitions`: `(time_ms, from_state, to_state, reason)` for each state change.
 - `commands`: `(time_ms, kind, accepted, reason)` for each new command sent to Motion. A renewed command is listed once.
-- `vehicle`: Motion's feedback after the last tick (`grounded`, `armed`, `airborne`, `pose`, …).
+- `vehicle`: Motion's feedback after the last tick (`grounded`, `armed`, `airborne`, `pose`, â€¦).
 - `statuses`: one `MissionStatus` per tick (see "MissionStatus").
 - `safety_events`: one `SafetyEvent` per tick: Safety's answer and every order it checked that tick ([safety README](../safety_layer/README.md#safetyevent)).
 
 Pass `safety_logger=UniversalLogSink()` to also write Safety's events to the shared log (only ticks where Safety's answer changed or an order was replaced). `python -m state_machine.run_loop` does this unless `--no-log` is given.
+
+### Run resource ownership
+
+The coordinator closes its CV session on normal completion, fixture exhaustion,
+and exceptions during startup or a tick. Exceptions propagate to the caller;
+cleanup does not turn a failed run into a successful outcome.
