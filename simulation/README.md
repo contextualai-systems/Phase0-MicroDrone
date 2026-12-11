@@ -1,10 +1,13 @@
-# Simulation and Integration — Phase 0
+# Simulation and Integration - Phase 1 preparation
 
 [Phase 0 scope: Start Here](../START_HERE.md)
 
 ## Purpose
 
-Provide a reproducible environment for synthetic camera processing, waypoint flight, safety tests, and return-to-pad behavior. The proposed simulator is Gazebo with PX4 SITL, replacing the earlier Webots outline.
+The current Phase 0 runtime uses scripted world inputs and kinematic Motion in
+[`state_machine/run_loop.py`](../state_machine/run_loop.py), without Gazebo or PX4.
+This guide describes proposed Phase 1 simulator integration, not prerequisites
+for the [current quickstart](../README.md#getting-started).
 
 This folder currently contains documentation and placeholders. No project world, launcher, or verified installation procedure exists yet.
 
@@ -30,7 +33,7 @@ References:
 3. Expose timestamped telemetry to the application.
 4. Provide synthetic camera fixtures with timestamps and camera IDs; a live camera bridge can be added independently.
 5. Add a stationary landing pad with documented coordinates and synthetic alignment fixtures.
-6. Represent forward and downward cameras separately. Adding a marker for 2D detection is stretch work.
+6. Represent forward and downward cameras separately. Connect simulated camera frames to the existing ArUco/pose pipeline; downstream alignment still needs an explicit adapter.
 7. Document a clean-checkout setup and have another member reproduce it.
 
 Keep the initial world simple. A stock vehicle validates software integration; it is not evidence that future MDL hardware has matching flight performance.
@@ -49,6 +52,8 @@ CV can work on synthetic frames and motion/navigation can test with fake telemet
 
 **First milestone:** a second member follows the instructions, launches the stock simulation, reads telemetry, and reads a synthetic camera fixture.
 
-**Semester milestone:** repeatable waypoint flight and landing using explicit synthetic alignment inputs on a stationary pad, with logs, landing-error measurements, and defined failure outcomes.
+**Future integration milestone:** repeatable waypoint flight and landing using explicit synthetic alignment inputs on a stationary pad, with logs, landing-error measurements, and defined failure outcomes.
 
-2D marker detection is optional. Pose estimation belongs in Phase 1 and is not a prerequisite for Phase 0 integration. Physical charging and moving-platform landing are not required.
+ArUco detection and pose estimation already exist in standalone CV. Their
+Gazebo camera, capture-time transform, and coordinator integration remain future
+work. Physical charging and moving-platform landing are outside this baseline.
