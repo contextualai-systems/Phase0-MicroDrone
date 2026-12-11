@@ -3,6 +3,9 @@ name: Motion CI
 on:
   pull_request:
     paths:
+      - 'cv/**'
+      - 'navigation/**'
+      - 'tests/test_navigation.py'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
@@ -17,6 +20,9 @@ on:
   push:
     branches: [main]
     paths:
+      - 'cv/**'
+      - 'navigation/**'
+      - 'tests/test_navigation.py'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'

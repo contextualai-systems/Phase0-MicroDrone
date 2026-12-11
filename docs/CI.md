@@ -9,7 +9,7 @@ branch. A feature-branch push alone does not trigger a run.
 | Workflow | Existing coverage |
 | --- | --- |
 | CV CI | CV observation interface, perception, and benchmark tests |
-| Motion CI | All tests under `motion_engine/tests`, including failure injection and trace checks, plus the Navigation tests in `tests/test_navigation.py` |
+| Motion CI | All tests under `motion_engine/tests`, plus `tests/test_navigation.py`; command execution, failure injection, trace checks, and Navigation targets/routes |
 | State Machine CI | Mission transitions, demos, and Motion/state-machine alignment |
 | Safety CI | Policy, legacy decisions, concrete command checks, and the Motion adapter |
 | Universal Log CI | Shared logger output, serialization, and Motion/CV logging interoperability |
@@ -26,7 +26,7 @@ not change mission behavior or deploy anything.
 Docking CI installs the [CV requirements](../cv/requirements.txt) because its
 Safety policy suite exercises the integrated run loop and synthetic camera.
 The pytest-based jobs install [requirements-ci.txt](../requirements-ci.txt);
-CV, Safety, and State Machine CI also install the CV requirements.
+Motion, CV, Safety, and State Machine CI also install the CV requirements.
 
 Docking's `test_safety_policy.py` includes `TestLaunchInTheRunLoop`, which imports
 `state_machine.run_loop` and therefore `cv.computer_vision`. A clean runner needs
@@ -34,7 +34,9 @@ OpenCV and NumPy even though the docking controller tests themselves are
 standard-library-only. Keep that integration test enabled; a missing `cv2` error
 requires installing `cv/requirements.txt`, not skipping the test.
 
-Run commands from the repository root in an isolated environment:
+Run commands from the repository root in an isolated Linux/WSL environment.
+If you already use `~/venvs/contextualai-cv`, activate it with
+`source ~/venvs/contextualai-cv/bin/activate` instead of creating `.venv`:
 
 ```bash
 python -m venv .venv
@@ -73,9 +75,9 @@ contains separate Python-version jobs and named test steps. Pull requests also
 show the runs under **Checks**. A failure reports the test and traceback;
 subsequent test steps still run unless the workflow was cancelled.
 
-Path filters include each module's imported local dependencies, its test files,
-and workflow/configuration changes. If an import dependency moves, update the
-filters too. These are scoped checks: unrelated changes can skip a workflow.
+Path filters should cover imported local dependencies, test files, and
+workflow/configuration changes, including transitive dependencies.
+When an import dependency moves, update the filters too. These are scoped checks: unrelated changes can skip a workflow.
 Do not mark a path-filtered workflow as a universally required branch-protection
 check without accounting for skipped runs. No branch protection is configured
-by this change.
+by these workflow files. See [GitHub's path-filter documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore).

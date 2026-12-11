@@ -3,6 +3,11 @@ name: Safety CI
 on:
   pull_request:
     paths:
+      - 'state_machine/**'
+      - 'docking/**'
+      - 'cv/**'
+      - 'navigation/**'
+      - 'universal_log/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'
@@ -14,6 +19,11 @@ on:
   push:
     branches: [main]
     paths:
+      - 'state_machine/**'
+      - 'docking/**'
+      - 'cv/**'
+      - 'navigation/**'
+      - 'universal_log/**'
       - '.github/workflows/**'
       - 'requirements-ci.txt'
       - 'tests/__init__.py'

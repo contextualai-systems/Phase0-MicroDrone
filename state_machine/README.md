@@ -13,7 +13,7 @@ Phase 0 is purely synthetic: all inputs are generated values, not sensor or simu
 | State | Where | Meaning | Motion command sent by `run_loop.py` |
 |---|---|---|---|
 | `IDLE` | On the dock | On the dock or grounded, waiting for a reason to launch | None |
-| `TRACKING` | Air | Airborne and following a detected bird | None yet (needs a tracking target; Navigation has no code) |
+| `TRACKING` | Air | Airborne and following a detected bird | None yet (Navigation utilities exist; coordinator target wiring is pending) |
 | `HOVERING` | Launching from the dock, or air | Launching (arming and climbing), or airborne and holding position (bird lost, temporarily unsafe, or waiting to dock) | `ARM` + `TAKEOFF` once when coming from `IDLE`; `HOVER` once the climb has finished |
 | `DOCKING_INIT` | Air | Docking requested; checking that the dock can be approached | `HOVER` while waiting for approach permission |
 | `DOCKING_APPROACH` | Air → landing on the dock | Moving toward and descending onto the dock | Docking's proposed command: `GOTO_DOCK_APPROACH` (approaching and aligning), `HOVER` (searching for the pad), `DESCEND_TO_DOCK`. `HOVER` when Docking proposes nothing |
@@ -26,7 +26,7 @@ These names are part of the Phase 0 → Phase 1 interface contract and must not 
 - `IDLE` and `DOCKED` are both on the dock. `DOCKED` means just landed with the battery not yet recovered; it becomes `IDLE` once the battery has recovered and Motion's feedback shows the drone disarmed and grounded at the pad.
 - There is no separate takeoff state: `HOVERING` includes the launch ([integration contract](../INTEGRATION_README.md) section 2). A launch goes `IDLE → HOVERING → TRACKING`, and `TRACKING` waits until the launch climb has finished ([integration contract](../INTEGRATION_README.md) section 7). `run_loop.py` passes the launch progress to `step()` as `context.launch_phase` (see "MissionStatus").
 - In Phase 0, "the dock" is a stationary pad in simulation. The golf-cart dock is the long-term product (see [Start Here](../START_HERE.md)).
-- The Motion command for each state is chosen by `wanted_command()` in `run_loop.py`. The mapping is a proposal and needs agreement with the Motion team. Command names are Motion's `MotionCommandType` ([`motion_engine/contracts.py`](../motion_engine/contracts.py)). The state machine only chooses the state; the loop issues the command.
+- The Motion command for each state is chosen by `wanted_command()` in `run_loop.py`. This table describes the current mapping; pending target integration is marked explicitly. Command names are Motion's `MotionCommandType` ([`motion_engine/contracts.py`](../motion_engine/contracts.py)). The state machine only chooses the state; the loop issues the command.
 
 ## Inputs and outputs
 
@@ -131,39 +131,25 @@ Docking rules follow the [integration contract](../INTEGRATION_README.md) (secti
 
 The `safety` field names come from Safety's `SafetyAssessment` (PR #61). The `docking` field names come from Docking's `DockingUpdate` (PR #68).
 
-### Open questions
+### Contract and implementation status
 
-- Which conditions lead to docking, which to abort, and which to emergency landing (for example, low vs. critical battery, or communication loss during approach)?
-- Does losing the bird start docking immediately or after a hover timeout?
-- What is the priority order when several triggers are active in the same tick?
-- How does the system leave `EMERGENCY_LAND`: terminal, or manual reset to `IDLE`?
-- Which module owns the overall "safe" decision? Proposed: Safety provides it and the state machine consumes it.
+Policy priorities, bird-loss timing, and mission ownership are specified in the
+[integration contract](../INTEGRATION_README.md). Its acceptance requirements
+are broader than current implementation; consult its current-status section
+and the limitations below. Do not infer completion from the transition table.
 
 ## Logging
 
-Use the shared Phase 0 logging format:
+The CLI records mission transitions, Motion events, and selected Safety events
+through the shared logger in `universal_log/logs/`. The directory's generated
+contents are Git-ignored. `--no-log` disables file logging while preserving the
+printed transition summary.
 
-```
-[timestamp] [module] [event] [state] [synthetic_truth] [decision]
-```
-
-The state machine logs the current state every tick and logs every transition with the previous state, the new state, and the reason:
-
-```
-[12:03:22.120] STATE: TRACKING
-[12:03:25.480] STATE: transition TRACKING -> DOCKING_INIT (reason=low_battery)
-```
-
-## First tasks
-
-1. Agree on the states, transition table, and open questions with Docking, Safety, and Motion.
-2. Agree on the shared observation format and thresholds (low/critical battery, landing tolerance, hover timeout).
-3. Implement the `State` enum and `step()`.
-4. Emit log lines using the shared logger.
-5. Write unit tests: one per transition, one per docking trigger, and cases with several triggers at once.
-6. Integrate into the simulation loop between Docking and Motion.
-7. Verify that changing values during a running simulation produces the expected transitions.
-8. Document the state machine's update rate for the Phase 1 interface contract.
+`run_world()` returns per-tick mission statuses and Safety events. It does not
+currently persist a complete tick snapshot, and its collected CV observations
+are not returned or written. See the [shared logging guide](../universal_log/README.md)
+for the actual line format; the integration contract describes the richer target
+review evidence.
 
 ## Acceptance evidence
 
@@ -172,19 +158,6 @@ Every transition in the agreed table is covered by a passing test. Each docking 
 ## Phase 1 notes
 
 Phase 1 must implement the same states and respect them in motion control. Real observations replace synthetic ones through the same observation format; the transition logic should not need to change.
-
-Simulation loop:
-Pretend 3D coordinates
-CV: Feed birds into camera (Bird? Safetycheck & Dockcheck : Do nothing) Predefined states for images (Kind of bird, distance away) - Elias C
-Dock (battery power, people show up, cart is ready to move, no birds, weather conditions, camera failure, lose communication)? Initiate Docking : Do nothing) - Elias N
-Safety layer (Safetycheck? Move : Don’t Move/Possible dock check) - Jermaine
-Motion ( Move to new X,Y, Z; Leave comments in code for any place a real movement or orientation command might need to be) - Connor
-State Machine - Mykolas
-Universal logging - Will
-Part of Phase 0 Deliverable is what is needed for Phase 1.
-
-
-Be able to, in a running simulation, test each of these values changing.
 
 
 ## Safety integration
@@ -262,7 +235,7 @@ Nothing is sent while the takeoff is still climbing, because a new command would
 
 Not connected yet:
 
-- `TRACKING` sends no command, because there is no Navigation target yet.
+- `TRACKING` sends no command, because Navigation target generation is not wired into this coordinator.
 - A rejected `ARM` or `TAKEOFF` still stops the run with an error instead of going to Safety. Only the per-tick commands report `pending_command_failure`.
 
 ## MissionStatus
@@ -395,7 +368,9 @@ It prints every state transition with its time and reason. With no name, it runs
 
 When the bird is lost and nothing else calls the drone home, it hovers for 3 s before Docking asks to return. A Safety restriction, such as low battery or the moving cart in `blocked_dock`, calls it home straight away.
 
-The command paces the run in real time, so a 10-second demo takes 10 seconds. It also writes the transitions to a new log file in `universal_log/`; do not commit those files.
+The command paces the run in real time, so a 10-second demo takes 10 seconds.
+Shared logs go to Git-ignored `universal_log/logs/`. To print transitions without
+creating logs, run `python -m state_machine.run_loop full_cycle --no-log`.
 
 Run the tests:
 
