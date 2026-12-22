@@ -25,7 +25,8 @@ The broader semester goals in [START_HERE.md](START_HERE.md) remain background c
   physical pursuit.
 - CV's standalone pixel pipeline publishes `PerceptionUpdate`; the coordinator
   still uses prescribed bird observations and independent synthetic alignment.
-- Coordinator CV logs are collected locally but not returned or persisted.
+- Coordinator CV records are returned as `cv_records` and can be forwarded to
+  an injected sink; the CLI includes them in shared logs unless `--no-log` is set.
   The complete versioned tick-log envelope described below is a target, not the
   current shared logger's output. Stable mission reason codes also remain work.
 - PX4, ROS 2 transport, and Gazebo are not connected.

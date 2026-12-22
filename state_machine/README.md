@@ -146,8 +146,7 @@ contents are Git-ignored. `--no-log` disables file logging while preserving the
 printed transition summary.
 
 `run_world()` returns per-tick mission statuses and Safety events. It does not
-currently persist a complete tick snapshot, and its collected CV observations
-are not returned or written. See the [shared logging guide](../universal_log/README.md)
+currently persist a complete tick snapshot, and returns CV observations and lifecycle events as `cv_records`. See the [shared logging guide](../universal_log/README.md)
 for the actual line format; the integration contract describes the richer target
 review evidence.
 
@@ -200,7 +199,7 @@ With the demos' 10 fps fixtures, every sample's time equals the tick time, so th
 
 Not connected yet:
 
-- CV's log records are collected in a list but not returned or written to the log.
+- Pixel-based `PerceptionUpdate` consumption remains separate from this bird-fixture path.
 
 ## Docking integration
 
@@ -386,6 +385,20 @@ The tests call `run_world()` without real-time pacing or logging, so they finish
 - `commands`: `(time_ms, kind, accepted, reason)` for each new command sent to Motion. A renewed command is listed once.
 - `vehicle`: Motion's feedback after the last tick (`grounded`, `armed`, `airborne`, `pose`, …).
 - `statuses`: one `MissionStatus` per tick (see "MissionStatus").
+- `cv_records`: CV observation and camera lifecycle dictionaries, including original sample timestamps.
 - `safety_events`: one `SafetyEvent` per tick: Safety's answer and every order it checked that tick ([safety README](../safety_layer/README.md#safetyevent)).
 
 Pass `safety_logger=UniversalLogSink()` to also write Safety's events to the shared log (only ticks where Safety's answer changed or an order was replaced). `python -m state_machine.run_loop` does this unless `--no-log` is given.
+
+### Run resource ownership
+
+The coordinator closes its CV session on normal completion, fixture exhaustion,
+and exceptions during startup or a tick. Exceptions propagate to the caller;
+cleanup does not turn a failed run into a successful outcome.
+
+`run_world(..., cv_logger=callable)` forwards each CV record to an optional sink
+and also returns an independent copy in `cv_records`. With no sink, records stay
+in memory. The CLI forwards CV records to `UniversalLog` unless `--no-log` is set.
+Observation times remain simulation/source times inside `Details`; the shared
+logger's outer timestamp is wall-clock metadata. A sink failure propagates and
+triggers camera cleanup; it is not silently ignored.

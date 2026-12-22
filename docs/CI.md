@@ -81,3 +81,25 @@ When an import dependency moves, update the filters too. These are scoped checks
 Do not mark a path-filtered workflow as a universally required branch-protection
 check without accounting for skipped runs. No branch protection is configured
 by these workflow files. See [GitHub's path-filter documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore).
+
+## Semester handoff checks
+
+State Machine CI includes `state_machine/tests/test_run_lifecycle.py` and
+`state_machine/tests/test_handoff.py`. Together they check camera cleanup on
+failures, CV record forwarding/isolation, all seven demos repeated with and
+without wall-clock pacing, and the actual CLI with logging enabled/disabled.
+CLI tests redirect output to a temporary directory; they do not write repository
+logs. Pacing tests replace sleep, so no real-time wait is needed.
+
+From the repository root in WSL:
+
+```bash
+source ~/venvs/contextualai-cv/bin/activate
+python -B -m pytest state_machine/tests/test_run_lifecycle.py state_machine/tests/test_handoff.py -v
+python -B -m pytest tests motion_engine/tests state_machine/tests -q
+```
+
+Repeatability compares returned transitions, commands, vehicle feedback,
+mission statuses, Safety events, and CV records. This establishes consistency
+of the synthetic model, not Gazebo/PX4 integration or flight safety. Hosted CI
+still checks the supported Python matrix independently of the local WSL run.
